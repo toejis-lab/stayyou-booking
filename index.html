@@ -634,7 +634,7 @@ var OPTS_A = ['바베큐-가스','바베큐-숯','온수풀','불멍','인원추
 var OPTS_B_ALL = ['바베큐-B','인원추가-B','애견추가-B','프리미엄BBQ-2인','프리미엄BBQ-4인'];
 var OPTS_B_S4 = ['바베큐-B','인원추가-B','애견추가-B','프리미엄BBQ-2인','프리미엄BBQ-4인'];
 // 옵션별 단가
-var OPT_PRICE = {'바베큐-가스':30000,'바베큐-숯':50000,'온수풀-3만':30000,'온수풀-4만':40000,'온수풀-5만':50000,'온수풀-6만':60000,'온수풀-7만':70000,'온수풀-8만':80000,'온수풀-9만':90000,'온수풀-10만':100000,'불멍':0,'인원추가':30000,'애견추가':20000,'바베큐-B':10000,'인원추가-B':20000,'애견추가-B':20000,'프리미엄BBQ-2인':110000,'프리미엄BBQ-3인':120000,'프리미엄BBQ-4인':150000};
+var OPT_PRICE = {'바베큐-가스':30000,'바베큐-숯':50000,'온수풀-3만':30000,'온수풀-4만':40000,'온수풀-5만':50000,'온수풀-6만':60000,'온수풀-7만':70000,'온수풀-8만':80000,'온수풀-9만':90000,'온수풀-10만':100000,'불멍':20000,'인원추가':30000,'애견추가':20000,'바베큐-B':10000,'인원추가-B':20000,'애견추가-B':20000,'프리미엄BBQ-2인':110000,'프리미엄BBQ-3인':120000,'프리미엄BBQ-4인':150000};
 // 수량 옵션 (카운트)
 var OPT_COUNT_ITEMS = ['인원추가','애견추가','인원추가-B','애견추가-B'];
 // 🍖 현장 결제 옵션 (예약시 선택해도 amount에 합산되지 않음, 입실완료시 합산)
@@ -1128,7 +1128,7 @@ function getHolidayName(ds){
 })();
 
 function getRooms(p){
-  if(p==='A'){var r=[];Object.keys(ROOMS_A).forEach(function(w){ROOMS_A[w].forEach(function(rm){r.push({label:'['+w+'] '+rm,val:w+'-'+rm})})});return r}
+  if(p==='A'){var r=[];Object.keys(ROOMS_A).forEach(function(w){ROOMS_A[w].forEach(function(rm){r.push({label:(w==='본관'?rm+'호':'['+w+'] '+rm),val:w+'-'+rm})})});return r}
   return ROOMS_B.map(function(r){return{label:r,val:r}})
 }
 function getOpts(p,room){
@@ -1779,7 +1779,7 @@ function renderDayPanel(){
     if(curP==='ALL') vh += '<div style="margin-bottom:5px;"><span class="dp-pension '+penClass+'">'+penLabel+'</span></div>';
     vh += '<div style="display:flex;flex-wrap:wrap;gap:5px;">';
     vacant.forEach(function(r){
-      var lbl = TH ? (THAI_ROOMS_A[r.label]||r.label) : (r.wing ? '['+r.wing+'] '+r.label : r.label);
+      var lbl = TH ? (THAI_ROOMS_A[r.label]||r.label) : (r.wing==='본관' ? r.label+'호' : r.wing ? '['+r.wing+'] '+r.label : r.label);
       vh += '<span class="dp-vacant-chip">'+lbl+'</span>';
     });
     vh += '</div></div>';
@@ -2157,6 +2157,10 @@ function populateRooms(p){
   // 🚫 [2026-11-19-01] 별관은 운영 종료 — 새 예약 목록에서 뺌 (지난 별관 예약을 수정할 때만 그 방을 보여 줌, 통계는 그대로)
   var _editRoom=null;
   if(editId){var _eb=bookings.find(function(x){return x.id===editId;});_editRoom=_eb?_eb.room:null;}
+  // 📷 [2026-11-29-01] 사진에서 객실을 못 읽은 경우: 첫 번째 빈 방을 자동으로 고르지 않고 비워 둔다
+  var _keepBlank = !!window._ocrRoomBlank && !prevSelected && !editId;
+  if(prevSelected) window._ocrRoomBlank=false;
+  if(_keepBlank){ var _ph=document.createElement('option'); _ph.value=''; _ph.textContent='— 객실을 골라 주세요 —'; sel.appendChild(_ph); }
   getRooms(p).forEach(function(r){
     if(CLOSED_ROOM_RE.test(r.val) && r.val!==_editRoom) return;
     var o=document.createElement('option');
@@ -2179,7 +2183,9 @@ function populateRooms(p){
     sel.appendChild(o);
   });
   // 이전 선택이 여전히 가능하면 유지, 아니면 첫 번째 가능한 방 자동 선택
-  if(prevStillAvail){
+  if(_keepBlank){
+    sel.value='';
+  } else if(prevStillAvail){
     sel.value=prevSelected;
   } else if(firstAvail){
     sel.value=firstAvail;
@@ -2257,7 +2263,7 @@ function updateOpts(){
 
     // 불멍 체크박스
     if(enabled.indexOf('불멍')>=0){
-      h+='<label class="opt-check"><input type="checkbox" id="opt_불멍" name="opt" value="불멍" onchange="recalcOpts()"><span style="font-size:16px">🌙</span> 불멍</label>';
+      h+='<label class="opt-check"><input type="checkbox" id="opt_불멍" name="opt" value="불멍" onchange="recalcOpts()"><span style="font-size:16px">🌙</span> 불멍 <span style="font-size:11px;color:#888;margin-left:2px;">2만원</span></label>';
     } else if(all.indexOf('불멍')>=0){
       h+='<div class="opt-dis"><span style="font-size:16px">🌙</span> 불멍 <span style="font-size:11px">(스테이 4 전용)</span></div>';
     }
@@ -2999,6 +3005,7 @@ function openNew(ds){
   editId=null;isPaid=true;
   document.getElementById('mTitle').textContent='새 예약 추가';
   document.getElementById('btnDel').style.visibility='hidden';
+  window._ocrRoomBlank=false;
   (function(){var ob=document.getElementById('ocrBox');if(ob)ob.style.display='block';if(typeof ocrReset==='function')ocrReset();})();
   var p=curP==='ALL'?'A':curP;
   document.getElementById('mPension').value=p;
@@ -3021,6 +3028,7 @@ function openEdit(id){
   editId=b.id;
   document.getElementById('mTitle').textContent='예약 수정';
   document.getElementById('btnDel').style.visibility='visible';
+  window._ocrRoomBlank=false;
   (function(){var ob=document.getElementById('ocrBox');if(ob)ob.style.display='none';})();
   document.getElementById('mPension').value=b.pension;
   populateRooms(b.pension);
@@ -5110,23 +5118,24 @@ function parseBookingText(raw, todayStr){
   if(idx.length) text=text.slice(idx[idx.length-1]);
   var flat=text.replace(/\s+/g,' ');
   // ── 펜션·객실 ──
-  var bm=flat.match(/스테이\s*독채|스테이\s*([1-4])(?![0-9])/);
-  if(/느긋하게/.test(flat)||bm){
+  // 느긋하게 : 네이버 상품명이 「독채 2층(…)」「스테이4 (…)」처럼 와서 '독채'만 있어도 독채 2층으로 본다
+  var bm=flat.match(/스테이\s*([1-4])(?![0-9])/), bDok=/독채/.test(flat);
+  if(/느긋하게/.test(flat)||bDok||bm){
     r.pension='B';
-    if(bm) r.room = /독채/.test(bm[0]) ? '스테이 독채 2층' : '스테이 '+bm[1];
+    if(bDok) r.room='스테이 독채 2층'; else if(bm) r.room='스테이 '+bm[1];
     r.roomLabel=r.room;
   } else {
     r.pension='A';
     var am=flat.match(/([1-4]0[12])\s*호/);
-    if(am && OCR_BASE_PEOPLE['네이버'][am[1]]){ r.room='본관-'+am[1]; r.roomLabel='[본관] '+am[1]; }
+    if(am && OCR_BASE_PEOPLE['네이버'][am[1]]){ r.room='본관-'+am[1]; r.roomLabel=am[1]+'호'; }
   }
   if(!r.room) r.warnings.push('객실을 알아보지 못했어요. 객실을 직접 골라 주세요.');
   // ── 이름 ──
-  var nm=flat.match(/예약자(?:명)?\s*[:.]?\s*([가-힣]{2,5}|[A-Za-z][A-Za-z ]{1,30}?)(?=\s*[,，]|\s+(?:0|전화|예약|객실|\+|\*)|\s*$)/) || flat.match(/예약자(?:명)?\s*[:.]?\s*([가-힣]{2,5})/);
+  var nm=flat.match(/[예여에]약자(?:명)?\s*[:.]?\s*([가-힣]{2,5}|[A-Za-z][A-Za-z ]{1,30}?)(?=\s*[,，]|\s+(?:0|전화|예약|여약|에약|객실|\+|\*)|\s*$)/) || flat.match(/[예여에]약자(?:명)?\s*[:.]?\s*([가-힣]{2,5})/);
   if(nm) r.name=nm[1].trim(); else r.warnings.push('예약자 이름을 찾지 못했어요.');
   // ── 연락처 (라벨 옆 번호 우선) ──
   var PH=/(01[016789]|050\d|0[2-9]\d?)[-. ]?(\d{3,4})[-. ]?(\d{4})(?!\d)/;
-  var pm=null, lab=flat.match(/(?:전화번호|안심번호|연락처|예약자[^0-9]{0,12})[^0-9]{0,6}((?:\d[-. ]?){9,12}\d)/);
+  var pm=null, lab=flat.match(/(?:전화번호|안심번호|연락처|[예여에]약자[^0-9]{0,12})[^0-9]{0,6}((?:\d[-. ]?){9,12}\d)/);
   if(lab) pm=lab[1].replace(/[^0-9]/g,'').match(/^(01[016789]|050\d|0[2-9]\d?)(\d{3,4})(\d{4})$/);
   if(!pm) pm=flat.match(PH);
   if(pm) r.phone=pm[1]+pm[2]+pm[3]; else r.warnings.push('연락처를 찾지 못했어요.');
@@ -5158,43 +5167,57 @@ function parseBookingText(raw, todayStr){
   var mm=flat.match(/(?:결제금액|판매금액)[^0-9]{0,8}([\d,]{4,})\s*원/);
   if(mm) r.amount=_ocrNum(mm[1]); else r.warnings.push('금액을 찾지 못했어요.');
   // ── 옵션 (네이버: 결제금액 아래 내역 + 사용쿠폰) ──
+  //   상품명(첫 항목)에 들어 있는 '무료온수풀'·'애견동반' 같은 글자는 옵션으로 보지 않도록 상품명을 떼어 낸 내역(optDet)만 본다
   var A=r.pension==='A';
+  var optDet='';
   if(r.channel==='네이버'){
     var det=flat.split(/결제금액/).slice(1).join(' ');
     var couponTxt='', cm=det.match(/사용\s*쿠폰\s*(.*)$/); if(cm){ couponTxt=cm[1]; det=det.slice(0,cm.index); }
-    var em=det.match(/(?:인원\s*추가|추가\s*인원)\s*\(\s*(\d+)\s*\)/);
+    optDet=det.replace(/^\s*총?\s*[\d,]+\s*원/,'').replace(/^[^+]*?\(\s*\d+\s*\)\s*[\d,]+\s*원/,'');
+    var em=optDet.match(/(?:인원\s*추가|추가\s*인원)\s*\(\s*(\d+)\s*\)/);
     if(em) r.extra=+em[1];
-    var pool=det.match(/온수\s*풀[^+]*?\(\s*(\d+)\s*\)\s*([\d,]{5,})\s*원/);
+    // [1] 온수풀 = '온수풀' 또는 '개별 수영장 … 이용요금(1) 50,000원'
+    var pool=optDet.match(/(?:온수\s*풀|수영장)[^+]*?\(\s*(\d+)\s*\)\s*([\d,]{4,})\s*원/);
     if(A && pool){
       var tot=_ocrNum(pool[2]), cnt=+pool[1]||1, key=null;
       [tot, tot/cnt].some(function(v){ var k='온수풀-'+(v/10000)+'만'; if(POOL_OPTIONS.some(function(p){return p.val===k;})){ key=k; return true; } });
       if(key) r.options.push({key:key,count:1});
       else r.warnings.push('온수풀 '+tot.toLocaleString()+'원 — 맞는 요금 칸이 없어 비워 뒀어요. 직접 골라 주세요.');
     }
-    var bbqPaid=/(?:바베큐|바비큐|방갈로)/.test(det.replace(/프리미엄\s*(?:BBQ|바베큐|바비큐)[^+]*/g,''));
+    var bbqPaid=/(?:바베큐|바비큐|방갈로)/.test(optDet.replace(/프리미엄\s*(?:BBQ|바베큐|바비큐)[^+]*/g,''));
     var bbqCoupon=/(?:방갈로|바베큐|바비큐)/.test(couponTxt);
     if(A && (bbqPaid||bbqCoupon)){
-      var o={key:/숯/.test(det+couponTxt)?'바베큐-숯':'바베큐-가스',count:1}; if(bbqCoupon) o.coupon=true;
+      var o={key:/숯/.test(optDet+couponTxt)?'바베큐-숯':'바베큐-가스',count:1}; if(bbqCoupon) o.coupon=true;
       r.options.push(o);
-      if(!/숯|가스/.test(det+couponTxt)) r.warnings.push('바베큐는 가스로 넣었어요. 숯이면 바꿔 주세요.');
+      if(!/숯|가스/.test(optDet+couponTxt)) r.warnings.push('바베큐는 가스로 넣었어요. 숯이면 바꿔 주세요.');
     } else if(!A && (bbqPaid||bbqCoupon)) r.options.push({key:'바베큐-B',count:1});
-    if(A && /온수\s*풀/.test(couponTxt)){
+    // [2] 불멍 = '장작(불멍)(현장 결제 요망)(1) 20,000원'
+    if(/불멍/.test(optDet)){
+      if(A) r.options.push({key:'불멍',count:1});
+      else r.warnings.push('불멍이 있지만 스테이 느긋하게에는 불멍 옵션 칸이 없어요. 메모에 적어 주세요.');
+    }
+    if(A && /온수\s*풀|수영장/.test(couponTxt)){
       var pi=r.options.findIndex(function(o){return /^온수풀-/.test(o.key);});
       if(pi>=0) r.options[pi].coupon=true;
       else r.warnings.push('온수풀 무료쿠폰이 있어요. 온수풀 요금 칸을 고르고 「쿠폰 사용(무료)」을 체크해 주세요.');
     }
   }
-  // ── 애견 (두 펜션 모두 기본 애견 동반 — 1마리 무료) ──
-  //   네이버 '애견 동반 여부(N)' → 메모 '애견동반'(1마리) / '애견동반 N마리', 애견추가 = N-1
-  //   여기어때·떠나요는 마릿수가 없어 '애견 동반' 글자가 있으면 메모에 '애견동반'만 (1마리 무료)
-  var dg=null;
+  // ── [3] 애견 (두 펜션 모두 기본 애견 동반 — 1마리 무료) ──
+  //   네이버 : '애견 동반 여부(1)' = 데려옴(1마리 무료) / '애견 추가(N)' = N마리 유료 추가 → 애견추가 N, 메모 '애견동반 (N+1)마리'
+  //            (예전 형식 '애견 동반 여부(2)'만 있으면 2마리로 보고 애견추가 1)
+  //            상품명의 '애견동반' 글자로는 메모를 적지 않음 (느긋하게 상품명에 항상 들어 있음)
+  //   여기어때·떠나요 : 마릿수가 없어 '애견 동반' 글자가 있으면 메모에 '애견동반'만
   if(r.channel==='네이버'){
-    dg=flat.match(/(?:애견|반려견|반려동물)\s*동반[^()0-9]{0,10}\(\s*([0-9Il])\s*\)/)
-      || flat.split(/결제금액/).slice(1).join(' ').match(/(?:애견|반려견|반려동물)[^()]{0,15}\(\s*([0-9Il])\s*\)/);
-  }
-  if(dg){
-    var dn=/[0-9]/.test(dg[1]) ? +dg[1] : 1;   // 글자 인식이 1을 I·l로 읽는 경우
-    if(dn>0){ r.memo = dn>1 ? '애견동반 '+dn+'마리' : '애견동반'; if(dn>1) r.options.push({key:A?'애견추가':'애견추가-B',count:dn-1}); }
+    var I1=function(s){ return /[0-9]/.test(s) ? +s : 1; };   // 글자 인식이 1을 I·l로 읽는 경우
+    var dgYes=optDet.match(/(?:애견|반려견|반려동물)\s*동반[^()0-9+]{0,8}\(\s*([0-9Il])\s*\)/);
+    var dgAdd=optDet.match(/(?:애견|반려견|반려동물)\s*추가\s*\(\s*([0-9Il]{1,2})\s*\)/);
+    var nYes=dgYes?I1(dgYes[1]):0, nAdd=dgAdd?I1(dgAdd[1]):0;
+    if(nYes>0||nAdd>0){
+      var extraDogs = dgAdd ? nAdd : Math.max(0,nYes-1);
+      var totalDogs = 1 + extraDogs;
+      r.memo = totalDogs>1 ? '애견동반 '+totalDogs+'마리' : '애견동반';
+      if(extraDogs>0) r.options.push({key:A?'애견추가':'애견추가-B',count:extraDogs});
+    }
   } else if(/(?:애견|반려견)\s*동반/.test(flat)) r.memo='애견동반';
   // ── 인원 = 채널 기준인원 + 추가인원 ──
   var base=0;
@@ -5298,11 +5321,13 @@ function _ocrApply(r, rawText){
     document.getElementById('mIn').value=r.checkIn||'';
     document.getElementById('mOut').value=r.checkOut||'';
     var sel=document.getElementById('mRoom'); sel.value='';
+    window._ocrRoomBlank=true;          // 객실을 확인하기 전까지는 자동으로 고르지 않음
     populateRooms(p);
     if(r.room){
       var o=Array.prototype.find.call(sel.options,function(x){return x.value===r.room;});
       if(o){
-        sel.value=r.room;
+        sel.value=r.room; window._ocrRoomBlank=false;
+        var ph0=sel.querySelector('option[value=""]'); if(ph0) ph0.remove();
         if(o.disabled) warns.unshift('⚠️ '+r.roomLabel+'은(는) 그 날짜에 이미 다른 예약이 있어요. 겹치는 예약인지 확인해 주세요.');
       } else warns.push('객실 '+r.roomLabel+'을(를) 목록에서 찾지 못했어요. 직접 골라 주세요.');
     }
@@ -5546,9 +5571,18 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-11-19-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-11-29-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-11-29-01', items:[
+      '📷 사진으로 채우기 보강 — 네이버 「개별 수영장 이용요금」도 온수풀로 읽고 금액 칸(5만원 등) 선택, 「장작(불멍)」이면 불멍 체크',
+      '🌙 불멍 요금 0원 → 2만원, 옵션 칸에 요금 표시',
+      '🐶 애견 규칙 — 「애견 동반 여부(1)」은 메모 애견동반, 「애견 추가(N)」은 애견추가 N마리 + 메모 애견동반 (N+1)마리 / 네이버 상품명의 애견동반 글자로는 메모를 적지 않음',
+      '🌿 스테이 느긋하게 네이버 상품명 「독채 2층(…)」「스테이4 (…)」 인식',
+      '객실을 못 읽으면 첫 번째 방을 자동으로 고르지 않고 비워 둠 (날짜를 바꿔도 유지)',
+      '🏊 스테이 유 객실 표기에서 [본관]을 빼고 101호~401호로 (예약 창 객실 목록·빈 객실 표시)',
+      '글자 인식이 「예약자명」을 「여약자명」으로 읽어도 이름을 찾음'
+  ]},
   { v:'2026-11-19-02', items:[
       '🐶 사진으로 채우기 애견 규칙 (1마리 무료) — 네이버 「애견 동반 여부(N)」이면 메모에 애견동반(2마리부터 「애견동반 N마리」), 2마리부터 애견추가 N-1 체크 / 여기어때·떠나요는 「애견 동반」 글자가 있으면 메모에 애견동반'
   ]},
