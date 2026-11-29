@@ -2268,7 +2268,7 @@ function updateOpts(){
 
     // 불멍 체크박스
     if(enabled.indexOf('불멍')>=0){
-      h+='<label class="opt-check"><input type="checkbox" id="opt_불멍" name="opt" value="불멍" onchange="recalcOpts()"><span style="font-size:16px">🌙</span> 불멍 <span style="font-size:11px;color:#888;margin-left:2px;">2만원</span></label>';
+      h+='<label class="opt-check"><input type="checkbox" id="opt_불멍" name="opt" value="불멍" onchange="recalcOpts()"><span style="font-size:16px">🌙</span> 불멍 <span style="font-size:11px;color:#888;margin-left:2px;">20,000원</span></label>';
     } else if(all.indexOf('불멍')>=0){
       h+='<div class="opt-dis"><span style="font-size:16px">🌙</span> 불멍 <span style="font-size:11px">(스테이 4 전용)</span></div>';
     }
@@ -5113,7 +5113,7 @@ function _ocrYmd(y,m,d){ return y+'-'+('0'+m).slice(-2)+'-'+('0'+d).slice(-2); }
 function _ocrAddDays(s,n){ var p=s.split('-'); var d=new Date(+p[0],+p[1]-1,+p[2]); d.setDate(d.getDate()+n); return _ocrYmd(d.getFullYear(),d.getMonth()+1,d.getDate()); }
 function _ocrNum(s){ return parseInt(String(s||'').replace(/[^0-9]/g,''),10)||0; }
 function parseBookingText(raw, todayStr){
-  var r={channel:'',pension:'',room:'',roomLabel:'',name:'',phone:'',checkIn:'',checkOut:'',nights:0,people:0,extra:0,amount:0,options:[],memo:'',discount:0,warnings:[]};
+  var r={channel:'',pension:'',room:'',roomLabel:'',name:'',phone:'',checkIn:'',checkOut:'',nights:0,people:0,extra:0,amount:0,options:[],memo:'',discount:0,extraCount:0,warnings:[]};
   var text=String(raw||'').replace(/\r/g,'').replace(/[：]/g,':').replace(/[|]/g,']');
   // ── 채널 구분 + 사진에 알림이 여러 개면 맨 아래(가장 최근) 것만 ──
   var marks;
@@ -5184,7 +5184,12 @@ function parseBookingText(raw, todayStr){
     var couponTxt='', cm=det.match(/사용\s*쿠폰\s*(.*)$/); if(cm){ couponTxt=cm[1]; det=det.slice(0,cm.index); }
     optDet=det.replace(/^\s*총?\s*[\d,]+\s*원/,'').replace(/^[^+]*?\(\s*\d+\s*\)\s*[\d,]+\s*원/,'');
     var em=optDet.match(/(?:인원\s*[추주]\s*가|[추주]\s*가\s*인원)\s*\(\s*(\d+)\s*\)/);   // '추가'를 '주가'로 읽는 경우 포함
-    if(em) r.extra=+em[1];
+    if(em){
+      var exN=+em[1], exNights=r.nights||1;
+      r.extraCount=exN;                                  // 옵션 칸 = 알림 숫자 그대로 (인원 × 박수)
+      r.extra=Math.ceil(exN/exNights);                   // 실제로 더 오는 인원
+      if(exN%exNights) r.warnings.push('인원 추가('+exN+')가 '+exNights+'박으로 나누어떨어지지 않아요. 추가 인원을 '+r.extra+'명으로 넣었으니 확인해 주세요.');
+    }
     // 쿠폰 할인 : '- 쿠폰 할인 17,950원' → 옵션 매출에서 빼고 메모에 '할인 17,950원'
     (optDet.match(/-\s*[^+\-=]{0,20}?할인[^0-9+\-=]{0,6}[\d,]+\s*원/g)||[]).forEach(function(s){ var dmm=s.match(/([\d,]+)\s*원\s*$/); if(dmm) r.discount+=_ocrNum(dmm[1]); });
     // [1] 온수풀 = '온수풀' 또는 '개별 수영장 … 이용요금(1) 50,000원'
@@ -5230,18 +5235,23 @@ function parseBookingText(raw, todayStr){
       if(extraDogs>0) r.options.push({key:A?'애견추가':'애견추가-B',count:extraDogs});
     }
   } else if(/(?:애견|반려견)\s*동반/.test(flat)) r.memo='애견동반';
-  if(r.discount>0) r.memo=(r.memo?r.memo+' / ':'')+'할인 '+r.discount.toLocaleString()+'원';
   // ── 인원 = 채널 기준인원 + 추가인원 ──
   var base=0;
   if(r.room){ base = A ? (OCR_BASE_PEOPLE[r.channel]||{})[r.room.split('-').pop()]||0 : OCR_BASE_PEOPLE_B[r.room]||0; }
   if(r.channel==='떠나요'){
     var pp=flat.match(/총\s*(\d+)\s*명/);
-    if(pp){ r.people=+pp[1]; if(base) r.extra=Math.max(0,r.people-base); }
+    if(pp){ r.people=+pp[1]; if(base){ r.extra=Math.max(0,r.people-base); r.extraCount=r.extra*(r.nights||1); } }   // 옵션 칸 = 인원 × 박수
     else r.people=base;
   } else {
     r.people = base ? base + r.extra : 0;
   }
-  if(r.extra>0) r.options.push({key:A?'인원추가':'인원추가-B',count:r.extra});
+  if(r.extra>0) r.options.push({key:A?'인원추가':'인원추가-B',count:r.extraCount||r.extra});
+  // ── 메모 : 「총 ○명 방문예정」(인원추가가 있을 때만) / 애견 / 할인 순서로
+  var memoParts=[];
+  if(r.extra>0 && r.people) memoParts.push('총 '+r.people+'명 방문예정');
+  if(r.memo) memoParts.push(r.memo);
+  if(r.discount>0) memoParts.push('할인 '+r.discount.toLocaleString()+'원');
+  r.memo=memoParts.join(' / ');
   return r;
 }
 
@@ -5355,7 +5365,7 @@ function _ocrApply(r, rawText){
     clearChannel(); setChannel(r.channel);
     var mmo=document.getElementById('mMemo');
     if(r.memo) mmo.value=r.memo;
-    else if(/^(애견동반( \d+마리)?)?( \/ )?(할인 [\d,]+원)?$/.test(mmo.value.trim())) mmo.value='';   // 앞 사진에서 자동으로 적힌 메모만 지움
+    else if(mmo.value.trim() && mmo.value.trim().split(' / ').every(function(p){ return /^(총 \d+명 방문예정|애견동반( \d+마리)?|할인 [\d,]+원)$/.test(p); })) mmo.value='';   // 앞 사진에서 자동으로 적힌 메모만 지움
     // 같은 이름·같은 체크인 예약이 이미 있으면 알림 (같은 알림을 두 번 올린 경우)
     var dup=(r.name&&r.checkIn)?bookings.find(function(b){ return b.name===r.name && b.checkIn===r.checkIn; }):null;
     if(dup) warns.unshift('⚠️ '+r.name+'님 '+r.checkIn+' 체크인 예약이 이미 등록돼 있어요 ('+rdisplay(dup)+'). 같은 예약이면 저장하지 마세요.');
@@ -5585,9 +5595,14 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-11-29-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-11-29-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-11-29-03', items:[
+      '👥 사진으로 채우기 — 네이버 「인원 추가(N)」은 1박마다 센 숫자: 더 오는 인원 = N ÷ 박수 (2박 인원 추가(4) → 2명), 인원추가 옵션 칸은 N 그대로 (옵션 매출이 결제와 맞게)',
+      '인원추가가 있으면 메모 맨 앞에 「총 ○명 방문예정」 (예: 총 8명 방문예정 / 할인 17,950원)',
+      '🌙 불멍 요금 표기를 다른 옵션처럼 「20,000원」으로'
+  ]},
   { v:'2026-11-29-02', items:[
       '📷 사진으로 채우기 — 글자 인식이 전화번호의 7을 「/」로, 「추가」를 「주가」로, 날짜의 점을 쉼표로 읽어도 바르게 채움',
       '🎟️ 네이버 「- 쿠폰 할인 ○원」 — 총액은 그대로 두고 메모에 「할인 ○원」, 옵션 매출은 옵션 요금에서 할인을 뺀 금액으로 집계 (할인이 더 크면 옵션 매출 0원)',
