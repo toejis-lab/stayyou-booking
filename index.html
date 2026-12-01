@@ -351,20 +351,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div style="background:#fff;border-radius:20px;padding:2rem 2rem 2.2rem;width:320px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,.10);text-align:center;">
     <div style="font-size:40px;margin-bottom:.6rem;">🔐</div>
     <div style="font-size:18px;font-weight:700;color:#1a1a1a;margin-bottom:.3rem;">펜션 예약 관리</div>
-    <div style="font-size:13px;color:#aaa;margin-bottom:1.5rem;">비밀번호를 입력해 주세요</div>
-    <input id="pwInput" type="password" placeholder="비밀번호"
-      style="width:100%;padding:12px 14px;border:1.5px solid #e0e0e0;border-radius:12px;font-size:15px;color:#1a1a1a;outline:none;box-sizing:border-box;text-align:center;letter-spacing:2px;font-family:inherit;"
+    <div style="font-size:13px;color:#aaa;margin-bottom:1rem;">펜션을 고르고 6자리 비밀번호를 입력해 주세요</div>
+    <div id="loginPensionBtns" style="display:flex;gap:6px;margin-bottom:.8rem;"></div>
+    <input id="pwInput" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" placeholder="비밀번호 6자리"
+      style="width:100%;padding:12px 14px;border:1.5px solid #e0e0e0;border-radius:12px;font-size:15px;color:#1a1a1a;outline:none;box-sizing:border-box;text-align:center;letter-spacing:4px;font-family:inherit;"
       onkeydown="if(event.key==='Enter')checkPw()"
       oninput="document.getElementById('pwError').style.display='none';this.style.borderColor='#e0e0e0'"/>
     <div id="pwError" style="display:none;font-size:12px;color:#c0392b;margin-top:.5rem;">비밀번호가 틀렸어요 😅</div>
-    <button onclick="checkPw()"
+    <button id="pwBtn" onclick="checkPw()"
       style="margin-top:1rem;width:100%;padding:13px;background:#378ADD;color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;">
       확인
     </button>
-    <div style="margin-top:1rem;display:flex;gap:8px;justify-content:center;">
-      <span style="font-size:11px;color:#bbb;">👁 열람용 비번</span>
-      <span style="font-size:11px;color:#bbb;">·</span>
-      <span style="font-size:11px;color:#bbb;">🛠 관리자 비번 (예약 수정 가능)</span>
+    <div style="margin-top:1rem;font-size:11px;color:#bbb;line-height:1.5;">
+      👁 열람용 비번 · 🛠 관리자 비번 (예약 수정 가능)
     </div>
   </div>
 </div>
@@ -549,31 +548,84 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 </div>
 
 <script>
-// 비밀번호 보호 — 열람(0416) / 관리자(0409)  ※ 2026-12-01 퇴사자 차단으로 변경
+// 🔐 [펜션별 로그인] 펜션을 고르고 6자리 비밀번호로 Firebase 로그인 — 비밀번호는 코드에 없음
+//   계정별 펜션·역할(총괄/관리자/열람용)은 서버의 users 자료에 있고, 서버 보안 규칙이 자기 펜션 자료만 허용한다.
 var isAdmin = false;
+var _loginPension = 'A';
+var LOGIN_CHOICES = [{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'},{id:'MASTER',label:'👑 총괄'}];
+function renderLoginChoices(){
+  var box=document.getElementById('loginPensionBtns'); if(!box) return;
+  box.innerHTML=LOGIN_CHOICES.map(function(c){
+    var on=(c.id===_loginPension);
+    return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="flex:1;padding:9px 4px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'#378ADD':'#e0e0e0')+';background:'+(on?'#EAF3FC':'#fff')+';color:'+(on?'#185FA5':'#777')+';">'+c.label+'</button>';
+  }).join('');
+}
+function selectLoginPension(id){
+  _loginPension=id;
+  try{ localStorage.setItem('pension_login_choice', id); }catch(e){}
+  renderLoginChoices();
+  var i=document.getElementById('pwInput'); if(i) i.focus();
+}
 (function(){
-  var saved = sessionStorage.getItem('pension_auth_2612');
-  if(saved === 'admin'){ isAdmin=true; unlockApp(); }
-  else if(saved === 'view'){ isAdmin=false; unlockApp(); }
-  else { setTimeout(function(){document.getElementById('pwInput').focus()},100); }
+  try{ var s=localStorage.getItem('pension_login_choice'); if(s && LOGIN_CHOICES.some(function(c){return c.id===s;})) _loginPension=s; }catch(e){}
+  renderLoginChoices();
+  setTimeout(function(){ var i=document.getElementById('pwInput'); if(i) i.focus(); },100);
 })();
+function _pwFail(msg){
+  var inp=document.getElementById('pwInput');
+  inp.style.borderColor='#c0392b'; inp.value='';
+  var e=document.getElementById('pwError'); e.textContent=msg; e.style.display='block';
+  inp.focus();
+}
+function _loginErrMsg(e){
+  var c=(e&&e.code)||'';
+  if(c==='auth/too-many-requests') return '여러 번 틀려서 잠시 막혔어요. 몇 분 뒤 다시 해 주세요';
+  if(c==='auth/network-request-failed') return '인터넷 연결을 확인해 주세요';
+  return '비밀번호가 틀렸어요 😅';
+}
 function checkPw(){
-  var val = document.getElementById('pwInput').value;
-  if(val === '0409'){
-    isAdmin = true;
-    sessionStorage.setItem('pension_auth_2612','admin');
-    unlockApp();
-  } else if(val === '0416'){
-    isAdmin = false;
-    sessionStorage.setItem('pension_auth_2612','view');
-    unlockApp();
-  } else {
-    var inp = document.getElementById('pwInput');
-    inp.style.borderColor='#c0392b';
-    inp.value='';
-    document.getElementById('pwError').style.display='block';
-    inp.focus();
-  }
+  var val=document.getElementById('pwInput').value.trim();
+  if(!/^\d{6}$/.test(val)){ _pwFail('6자리 숫자를 입력해 주세요'); return; }
+  if(typeof window.fbLogin!=='function'){ _pwFail('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
+  var btn=document.getElementById('pwBtn'); if(btn){ btn.disabled=true; btn.textContent='확인 중…'; }
+  window.fbLogin(_loginPension, val)
+    .catch(function(e){ _pwFail(_loginErrMsg(e)); })
+    .then(function(){ if(btn){ btn.disabled=false; btn.textContent='확인'; } });
+}
+// 로그인 성공 (서버가 알려 준 펜션·역할로 화면 설정)
+window.onAuthProfile=function(prof){
+  window.__profile=prof;
+  isAdmin=(prof.role!=='view');
+  var inp=document.getElementById('pwInput'); if(inp) inp.value='';
+  applyPensionScope(prof);
+  unlockApp();
+};
+// 로그아웃 상태
+window.onAuthSignedOut=function(){
+  isAdmin=false; window.__profile=null;
+  document.getElementById('mainApp').style.display='none';
+  document.getElementById('lockScreen').style.display='flex';
+  renderLoginChoices();
+};
+function _isDirectProfile(p){ return !!p && (p.role==='master' || p.pension==='A' || p.pension==='B'); }
+// 자기 펜션 탭만 보이게 (총괄은 전부)
+function applyPensionScope(prof){
+  var master=(prof.role==='master');
+  var allowed=master ? ['A','B','ALL'] : [prof.pension];
+  ['A','B','ALL'].forEach(function(x){ var t=document.getElementById('tab'+x); if(t) t.style.display=(allowed.indexOf(x)>=0)?'':'none'; });
+  var sel=document.getElementById('mPension');
+  if(sel) Array.prototype.forEach.call(sel.options,function(o){ var off=(!master && o.value!==prof.pension); o.hidden=off; o.disabled=off; });
+  if(!master && curP!==prof.pension && ['A','B','ALL'].indexOf(curP)>=0){ curP=prof.pension; if(typeof switchP==='function') switchP(prof.pension); }
+}
+// 로그아웃 : 이 기기에 남은 예약 사본도 지움
+var _logoutArmedAt=0;
+function appLogout(){
+  // 확인창 대신 '한 번 더 누르기' (확인창이 안 뜨는 화면에서도 동작)
+  var btn=document.getElementById('logoutBtn');
+  if(Date.now()-_logoutArmedAt>3000){ _logoutArmedAt=Date.now(); if(btn){ btn.textContent='한 번 더 누르면 로그아웃'; btn.style.color='#c0392b'; btn.style.borderColor='#f0b8b0'; } setTimeout(function(){ if(btn && Date.now()-_logoutArmedAt>=3000){ btn.textContent='로그아웃'; btn.style.color='#999'; btn.style.borderColor='#e0e0e0'; } },3100); return; }
+  _logoutArmedAt=0;
+  try{ bookings=[]; staffDayoffs=[]; localStorage.removeItem('pension_bookings'); }catch(e){}
+  if(typeof window.fbLogout==='function') window.fbLogout();
 }
 function unlockApp(){
   document.getElementById('lockScreen').style.display='none';
@@ -582,45 +634,47 @@ function unlockApp(){
   if(typeof render==='function') render();
 }
 function applyRole(){
-  // 배지
+  var prof=window.__profile||{};
+  var who=prof.role==='master' ? '👑 총괄' : (prof.label||'');
+  var out='<button id="logoutBtn" onclick="appLogout()" style="font-size:11px;color:#999;background:none;border:1px solid #e0e0e0;border-radius:8px;padding:3px 10px;cursor:pointer;margin-left:6px;">로그아웃</button>';
   var badge = document.getElementById('roleBadge');
   if(isAdmin){
     badge.style.background='#EEF6FF';
     badge.style.border='1px solid #B5D4F4';
-    badge.innerHTML='<span style="color:#185FA5;font-weight:600;">🛠 관리자 모드</span><button onclick="switchToView()" style="font-size:11px;color:#888;background:none;border:1px solid #e0e0e0;border-radius:8px;padding:3px 10px;cursor:pointer;">열람 모드로 전환</button>';
+    badge.innerHTML='<span style="color:#185FA5;font-weight:600;">🛠 관리자 모드'+(who?' · '+escH(who):'')+'</span><span><button onclick="switchToView()" style="font-size:11px;color:#888;background:none;border:1px solid #e0e0e0;border-radius:8px;padding:3px 10px;cursor:pointer;">열람 모드로 전환</button>'+out+'</span>';
   } else {
     badge.style.background='#F5F5F5';
     badge.style.border='1px solid #E0E0E0';
-    badge.innerHTML='<span style="color:#888;font-weight:600;">👁 열람 모드</span><button onclick="switchToAdmin()" style="font-size:11px;color:#185FA5;background:none;border:1px solid #b5d4f4;border-radius:8px;padding:3px 10px;cursor:pointer;">관리자로 전환</button>';
+    badge.innerHTML='<span style="color:#888;font-weight:600;">👁 열람 모드'+(who?' · '+escH(who):'')+'</span><span><button onclick="switchToAdmin()" style="font-size:11px;color:#185FA5;background:none;border:1px solid #b5d4f4;border-radius:8px;padding:3px 10px;cursor:pointer;">관리자로 전환</button>'+out+'</span>';
   }
   // 추가/수정 버튼 표시 제어
   var addBtn = document.querySelector('.add-btn');
   if(addBtn) addBtn.style.display = isAdmin ? '' : 'none';
   var fab = document.querySelector('.fab');
   if(fab) fab.style.display = isAdmin ? 'flex' : 'none';
-  // 문자 탭은 고객 연락처가 노출되므로 관리자 전용
+  // 문자 탭은 고객 연락처가 노출되므로 관리자 전용 (문자 설정은 지금 직영 공통)
   var tabSms = document.getElementById('tabSMS');
-  if(tabSms) tabSms.style.display = isAdmin ? '' : 'none';
-  if(!isAdmin && curP==='SMS' && typeof switchP==='function') switchP('A');
+  var smsOk = isAdmin && _isDirectProfile(prof);
+  if(tabSms) tabSms.style.display = smsOk ? '' : 'none';
+  if(!smsOk && curP==='SMS' && typeof switchP==='function') switchP(prof.pension||'A');
 }
 function switchToView(){
   isAdmin = false;
-  sessionStorage.setItem('pension_auth_2612','view');
   applyRole();
   if(typeof render==='function') render();
   toast('열람 모드로 전환됐어요');
 }
 function switchToAdmin(){
-  var pw = prompt('관리자 비밀번호를 입력하세요');
-  if(pw === '0409'){
-    isAdmin = true;
-    sessionStorage.setItem('pension_auth_2612','admin');
-    applyRole();
-    if(typeof render==='function') render();
-    toast('관리자 모드로 전환됐어요 🛠');
-  } else if(pw !== null){
-    toast('비밀번호가 틀렸어요 😅');
+  var prof=window.__profile||{};
+  if(prof.role==='admin' || prof.role==='master'){   // 관리자 계정이 잠시 열람 모드로 바꿨던 경우
+    isAdmin=true; applyRole(); if(typeof render==='function') render(); toast('관리자 모드로 전환됐어요 🛠'); return;
   }
+  var pw = prompt('이 펜션의 관리자 비밀번호(6자리)를 입력하세요');
+  if(pw===null) return;
+  if(!/^\d{6}$/.test(pw.trim())){ toast('6자리 숫자를 입력해 주세요'); return; }
+  window.fbLogin(prof.pension, pw.trim(), 'admin')
+    .then(function(){ toast('관리자 모드로 전환됐어요 🛠'); })
+    .catch(function(e){ toast(_loginErrMsg(e)); });
 }
 </script>
 
@@ -975,6 +1029,8 @@ function saveDayoff(){
 
 // Firestore 보안 규칙 안내 모달
 function showFirestoreRuleHelp(){
+  // 🔐 펜션별 보안 규칙 적용 후에는 규칙을 여는 안내를 띄우지 않음 (자기 펜션 자료만 볼 수 있는 것이 정상)
+  if(typeof toast==='function') toast('이 계정으로는 볼 수 없는 자료예요'); return;
   var existing = document.getElementById('ruleHelpModalBg');
   if(existing){ existing.style.display='flex'; return; }
   var bg = document.createElement('div');
@@ -5402,7 +5458,8 @@ document.addEventListener('paste',function(e){
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyClX8eRlHKKTsakkGbUKYDbd86CjEBs-wA",
@@ -5415,9 +5472,52 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+// 🔐 펜션별 로그인 — 계정 이메일은 '펜션-역할@stayyou-booking.app' (예 : a-admin, b-view, master). 직원은 펜션과 6자리만 입력
+const LOGIN_DOMAIN = 'stayyou-booking.app';
+const auth = getAuth(app);
+setPersistence(auth, browserSessionPersistence).catch(function(){});   // 앱을 닫으면 다시 비밀번호 (예전과 같음)
+window.__authReadyP = new Promise(function(r){ window.__authReadyResolve = r; });
+window.fbLogin = async function(pension, pin, onlyRole){
+  var ids = pension==='MASTER' ? ['master'] : (onlyRole ? [String(pension).toLowerCase()+'-'+onlyRole] : [String(pension).toLowerCase()+'-admin', String(pension).toLowerCase()+'-view']);
+  var lastErr;
+  for(var i=0;i<ids.length;i++){
+    try{ await signInWithEmailAndPassword(auth, ids[i]+'@'+LOGIN_DOMAIN, pin); return true; }
+    catch(e){ lastErr=e; if(e && (e.code==='auth/too-many-requests' || e.code==='auth/network-request-failed')) break; }
+  }
+  throw lastErr;
+};
+window.fbLogout = function(){ return signOut(auth); };
+var _unsubs = [];
+function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; }
+onAuthStateChanged(auth, async function(user){
+  _stopSync();
+  if(!user){ window.__profile=null; if(typeof window.onAuthSignedOut==='function') window.onAuthSignedOut(); return; }
+  var prof=null;
+  try{
+    if(user.email==='master@'+LOGIN_DOMAIN) prof={role:'master', pension:null, label:'총괄'};
+    else { var s=await getDoc(doc(db,'users',user.uid)); if(s.exists()) prof=s.data(); }
+  }catch(e){ console.error('[로그인] 권한 정보 읽기 실패:', e); }
+  if(!prof){ alert('이 계정에는 권한이 설정되어 있지 않아요. 대표님께 문의해 주세요.'); await signOut(auth); return; }
+  window.__profile = prof;
+  if(typeof window.onAuthProfile==='function') window.onAuthProfile(prof);
+  _unsubs.push(_startBookingSync(prof));
+  var direct = (prof.role==='master' || prof.pension==='A' || prof.pension==='B');
+  if(direct){ _unsubs.push(_startDayoffSync()); _unsubs.push(_startSmsSync()); }
+  if(window.__authReadyResolve) window.__authReadyResolve(prof);
+  setTimeout(function(){ if(window.flushFbQueue) window.flushFbQueue(); }, 300);
+  // 관리자가 새 버전을 처음 열면 서버의 버전 알림을 올려 다른 기기도 자동 업데이트
+  if(prof.role!=='view'){
+    getDoc(doc(db,'app_meta','version')).then(function(s){
+      var v = s.exists() ? s.data().version : null;
+      if(!v || APP_VERSION > v) return setDoc(doc(db,'app_meta','version'), {version:APP_VERSION, updatedAt:Date.now(), note:'자동 갱신 (관리자 로그인 때 새 버전 감지)'});
+    }).catch(function(e){ console.warn('[자동 업데이트] 버전 알림 갱신 실패:', e); });
+  }
+});
 
 // ─────────── 예약 실시간 동기화 ───────────
-onSnapshot(collection(db, 'bookings'), function(snap) {
+function _startBookingSync(prof){
+  var src = prof.role==='master' ? collection(db, 'bookings') : query(collection(db, 'bookings'), where('pension', '==', prof.pension));
+  return onSnapshot(src, function(snap) {
   var server = snap.docs.map(function(d){
     var data = d.data();
     data.id = d.id;
@@ -5443,10 +5543,12 @@ onSnapshot(collection(db, 'bookings'), function(snap) {
       },800);
     }
   }
-});
+  }, function(err){ console.error('[예약 동기화] 실패:', err); });
+}
 
-// ─────────── 직원 휴무 실시간 동기화 ───────────
-onSnapshot(collection(db, 'staffDayoffs'), function(snap) {
+// ─────────── 직원 휴무 실시간 동기화 (직영 공통) ───────────
+function _startDayoffSync(){
+  return onSnapshot(collection(db, 'staffDayoffs'), function(snap) {
   var serverDayoffs = snap.docs.map(function(d){
     var data = d.data();
     data.id = d.id;
@@ -5475,7 +5577,8 @@ onSnapshot(collection(db, 'staffDayoffs'), function(snap) {
       setTimeout(showFirestoreRuleHelp, 800);
     }
   }
-});
+  });
+}
 
 // 전역 Firebase 함수 (예약)
 // 🕐 서버 시각 토큰 — 예약 등록시각을 기기 시계가 아닌 서버 시계로 남기기 위해 사용
@@ -5496,12 +5599,14 @@ window.fbSetDayoff = function(id, data) { return setDoc(doc(db, 'staffDayoffs', 
 window.fbSetSms = function(data){ return setDoc(doc(db, 'app_meta', 'sms'), data); };
 
 // ─────────── 문자(SMS) 설정·기록 실시간 동기화 ───────────
-onSnapshot(doc(db, 'app_meta', 'sms'), function(snap){
-  if(typeof window.onCloudSms !== 'function') return;
-  window.onCloudSms(snap.exists() ? (snap.data() || null) : null);
-}, function(err){
-  console.error('[문자 동기화] 실시간 수신 실패:', err);
-});
+function _startSmsSync(){
+  return onSnapshot(doc(db, 'app_meta', 'sms'), function(snap){
+    if(typeof window.onCloudSms !== 'function') return;
+    window.onCloudSms(snap.exists() ? (snap.data() || null) : null);
+  }, function(err){
+    console.error('[문자 동기화] 실시간 수신 실패:', err);
+  });
+}
 
 window.fbReady = true;
 
@@ -5538,11 +5643,11 @@ window.flushFbQueue = function(){
     return ok;
   });
 };
-flushFbQueue();
+// (대기열 전송은 로그인한 뒤에 시작 — onAuthStateChanged 참고)
 // 네트워크가 돌아오거나 앱을 다시 열 때 자동 재시도
-window.addEventListener('online', function(){ setTimeout(window.flushFbQueue, 800); });
+window.addEventListener('online', function(){ if(window.__profile) setTimeout(window.flushFbQueue, 800); });
 document.addEventListener('visibilitychange', function(){
-  if(document.visibilityState === 'visible') setTimeout(window.flushFbQueue, 400);
+  if(document.visibilityState === 'visible' && window.__profile) setTimeout(window.flushFbQueue, 400);
 });
 
 /* ─────────── 🕐 이 기기의 시계 오차 점검 ───────────
@@ -5551,6 +5656,7 @@ document.addEventListener('visibilitychange', function(){
    차이나면 화면 왼쪽 아래에 경고 배지를 띄워 알려준다. */
 (async function checkClockSkew(){
   try{
+    await window.__authReadyP;   // 로그인한 뒤에 점검 (보안 규칙상 로그인해야 기록 가능)
     var devId = localStorage.getItem('pension_device_id');
     if(!devId){ devId = Math.random().toString(36).slice(2,10); localStorage.setItem('pension_device_id', devId); }
     var ref = doc(db, 'app_meta', 'clock_' + devId);
@@ -5595,9 +5701,15 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-01-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-01-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-01-02', items:[
+      '🔐 펜션별 로그인 — 잠금 화면에서 펜션(스테이 유·스테이 느긋하게·총괄)을 고르고 6자리 비밀번호 입력. 비밀번호는 앱 코드에서 빠지고 서버 로그인 기능에만 있음',
+      '자기 펜션 예약만 불러옴 (총괄은 전체). 열람용은 보기만, 열람→관리자 전환은 같은 펜션 관리자 비밀번호로',
+      '위쪽 배지에 계정 이름과 「로그아웃」(한 번 더 누르면 로그아웃) 추가',
+      '서버 권한 오류 때 보안 규칙을 여는 옛 안내 대신 짧은 알림'
+  ]},
   { v:'2026-12-01-01', items:[
       '🔒 비밀번호 변경 (관리자·열람용 모두) — 이 버전을 받은 모든 기기는 새 비밀번호로 한 번 다시 로그인'
   ]},
