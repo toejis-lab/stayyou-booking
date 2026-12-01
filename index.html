@@ -549,23 +549,23 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 </div>
 
 <script>
-// 비밀번호 보호 — 열람(2354) / 관리자(1426)
+// 비밀번호 보호 — 열람(0416) / 관리자(0409)  ※ 2026-12-01 퇴사자 차단으로 변경
 var isAdmin = false;
 (function(){
-  var saved = sessionStorage.getItem('pension_auth');
+  var saved = sessionStorage.getItem('pension_auth_2612');
   if(saved === 'admin'){ isAdmin=true; unlockApp(); }
   else if(saved === 'view'){ isAdmin=false; unlockApp(); }
   else { setTimeout(function(){document.getElementById('pwInput').focus()},100); }
 })();
 function checkPw(){
   var val = document.getElementById('pwInput').value;
-  if(val === '1426'){
+  if(val === '0409'){
     isAdmin = true;
-    sessionStorage.setItem('pension_auth','admin');
+    sessionStorage.setItem('pension_auth_2612','admin');
     unlockApp();
-  } else if(val === '2354'){
+  } else if(val === '0416'){
     isAdmin = false;
-    sessionStorage.setItem('pension_auth','view');
+    sessionStorage.setItem('pension_auth_2612','view');
     unlockApp();
   } else {
     var inp = document.getElementById('pwInput');
@@ -605,16 +605,16 @@ function applyRole(){
 }
 function switchToView(){
   isAdmin = false;
-  sessionStorage.setItem('pension_auth','view');
+  sessionStorage.setItem('pension_auth_2612','view');
   applyRole();
   if(typeof render==='function') render();
   toast('열람 모드로 전환됐어요');
 }
 function switchToAdmin(){
   var pw = prompt('관리자 비밀번호를 입력하세요');
-  if(pw === '1426'){
+  if(pw === '0409'){
     isAdmin = true;
-    sessionStorage.setItem('pension_auth','admin');
+    sessionStorage.setItem('pension_auth_2612','admin');
     applyRole();
     if(typeof render==='function') render();
     toast('관리자 모드로 전환됐어요 🛠');
@@ -5595,9 +5595,12 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-11-29-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-01-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-01-01', items:[
+      '🔒 비밀번호 변경 (관리자·열람용 모두) — 이 버전을 받은 모든 기기는 새 비밀번호로 한 번 다시 로그인'
+  ]},
   { v:'2026-11-29-03', items:[
       '👥 사진으로 채우기 — 네이버 「인원 추가(N)」은 1박마다 센 숫자: 더 오는 인원 = N ÷ 박수 (2박 인원 추가(4) → 2명), 인원추가 옵션 칸은 N 그대로 (옵션 매출이 결제와 맞게)',
       '인원추가가 있으면 메모 맨 앞에 「총 ○명 방문예정」 (예: 총 8명 방문예정 / 할인 17,950원)',
