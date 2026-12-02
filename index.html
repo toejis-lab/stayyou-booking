@@ -5817,6 +5817,7 @@ function renderPen(){
   var el=document.getElementById('penPanel'); if(!el) return;
   var prof=window.__profile||{};
   if(prof.role!=='master'){ el.innerHTML=''; return; }
+  if(_penEdit==='pw'){ el.innerHTML=_penPwHTML(); return; }   // 🔑 비밀번호 바꾸기
   var card='background:#fff;border:1px solid #eee;border-radius:14px;padding:14px 16px;margin-bottom:10px;';
   var btn='padding:7px 12px;border-radius:10px;border:1px solid #e0e0e0;background:#fff;font-size:13px;cursor:pointer;color:#555;';
   var h='';
@@ -5838,6 +5839,7 @@ function renderPen(){
       h+='</div></div>';
     });
     h+='<button onclick="penStartNew()" style="width:100%;padding:13px;border-radius:12px;border:1.5px dashed #9cc3ea;background:#F4F9FE;color:#185FA5;font-size:15px;font-weight:600;cursor:pointer;">+ 펜션 추가</button>';
+    h+='<button onclick="penStartPw()" style="width:100%;margin-top:10px;padding:13px;border-radius:12px;border:1px solid #e0e0e0;background:#fff;color:#555;font-size:15px;font-weight:600;cursor:pointer;">🔑 비밀번호 바꾸기 <span style="font-size:12px;font-weight:400;color:#999;">(스테이 유·느긋하게 포함)</span></button>';
     el.innerHTML=h; return;
   }
   // ── 입력 화면
@@ -5982,10 +5984,74 @@ function penSetActive(pid, on, btnEl){
 }
 </script>
 
+<script>
+/* 🔑 [3단계] 비밀번호 바꾸기 (총괄만) — 펜션·역할을 고르고 지금 비밀번호 + 새 비밀번호
+   바꾸면 그 계정으로 다른 기기에 들어와 있던 사람은 잠시 뒤(길게는 1시간 안) 로그아웃된다. */
+var _pwChg={pension:'A', role:'admin'};
+function penStartPw(){ _penEdit='pw'; renderPen(); }
+function _penPwChoices(){
+  var list=[{id:'A',name:'스테이 유 풀빌라'},{id:'B',name:'스테이 느긋하게'}];
+  _penList().forEach(function(c){ list.push({id:c.id, name:(c.name||c.id)+(c.active===false?' (사용 중지)':'')}); });
+  return list;
+}
+function _penPwHTML(){
+  var card='background:#fff;border:1px solid #eee;border-radius:14px;padding:14px 16px;margin-bottom:10px;';
+  var inp='width:100%;padding:10px 12px;border:1.5px solid #e0e0e0;border-radius:10px;font-size:14px;box-sizing:border-box;font-family:inherit;';
+  var pin=inp+'text-align:center;letter-spacing:3px;';
+  var lab='font-size:13px;font-weight:600;color:#444;margin:14px 0 6px;';
+  var btn='padding:7px 12px;border-radius:10px;border:1px solid #e0e0e0;background:#fff;font-size:13px;cursor:pointer;color:#555;';
+  var h='<div style="'+card+'">';
+  h+='<div style="font-size:16px;font-weight:700;">🔑 비밀번호 바꾸기</div>';
+  h+='<div style="font-size:12px;color:#888;margin-top:4px;line-height:1.6;">바꾸면 그 계정으로 다른 기기에 들어와 있던 사람은 잠시 뒤(길게는 1시간 안) 로그아웃돼요. 퇴사한 직원을 막을 때 쓰세요.</div>';
+  h+='<div style="'+lab+'">펜션</div><select id="pwcPen" style="'+inp+'" onchange="_pwChg.pension=this.value">';
+  _penPwChoices().forEach(function(c){ h+='<option value="'+escH(c.id)+'"'+(c.id===_pwChg.pension?' selected':'')+'>'+escH(c.name)+'</option>'; });
+  h+='</select>';
+  h+='<div style="'+lab+'">계정</div><div style="display:flex;gap:6px;">';
+  [['admin','🛠 관리자'],['view','👁 열람용']].forEach(function(r){
+    var on=(_pwChg.role===r[0]);
+    h+='<button type="button" onclick="_pwChg.role=\''+r[0]+'\';_penPwKeep();renderPen();" style="flex:1;padding:10px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'#378ADD':'#e0e0e0')+';background:'+(on?'#EAF3FC':'#fff')+';color:'+(on?'#185FA5':'#777')+';">'+r[1]+'</button>';
+  });
+  h+='</div>';
+  h+='<div style="'+lab+'">지금 비밀번호</div><input id="pwcOld" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="'+pin+'" placeholder="6자리">';
+  h+='<div style="'+lab+'">새 비밀번호</div><div style="display:flex;gap:6px;"><input id="pwcNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" style="'+pin+'flex:1;" placeholder="새 6자리"><input id="pwcNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" style="'+pin+'flex:1;" placeholder="한 번 더"></div>';
+  h+='<div style="font-size:11px;color:#999;margin-top:6px;line-height:1.5;">지금 비밀번호를 잊었으면 여기서는 바꿀 수 없어요 (Claude에게 요청). 같은 펜션의 관리자·열람용 비밀번호는 서로 다르게 해 주세요.</div>';
+  h+='<div id="penErr" style="display:none;font-size:13px;color:#c0392b;margin-top:12px;"></div>';
+  h+='<div style="display:flex;gap:8px;margin-top:16px;"><button style="'+btn+'flex:1;padding:12px;" onclick="penCancel()">취소</button>';
+  h+='<button id="pwcBtn" style="flex:2;padding:12px;border-radius:10px;border:none;background:#378ADD;color:#fff;font-size:15px;font-weight:600;cursor:pointer;" onclick="penChangePw()">바꾸기</button></div>';
+  h+='</div>';
+  return h;
+}
+function _penPwKeep(){ var s=document.getElementById('pwcPen'); if(s) _pwChg.pension=s.value; }
+function penChangePw(){
+  if(_penBusy) return;
+  _penPwKeep();
+  var g=function(id){ var e=document.getElementById(id); return e ? e.value.trim() : ''; };
+  var o=g('pwcOld'), n=g('pwcNew'), n2=g('pwcNew2');
+  if(!/^\d{6}$/.test(o)) { _penErr('지금 비밀번호 6자리를 넣어 주세요'); return; }
+  if(!/^\d{6}$/.test(n)) { _penErr('새 비밀번호를 숫자 6자리로 넣어 주세요'); return; }
+  if(n!==n2) { _penErr('새 비밀번호 두 칸이 서로 달라요'); return; }
+  if(n===o) { _penErr('새 비밀번호가 지금 비밀번호와 같아요'); return; }
+  if(typeof window.fbChangePassword!=='function'){ _penErr('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
+  var b=document.getElementById('pwcBtn'); _penBusy=true; if(b){ b.disabled=true; b.textContent='바꾸는 중…'; }
+  var pen=_pwChg.pension, role=_pwChg.role, nm=(_penPwChoices().filter(function(c){ return c.id===pen; })[0]||{}).name||pen;
+  window.fbChangePassword(pen, role, o, n).then(function(){
+    _penBusy=false; _penEdit=null; renderPen();
+    toast('「'+nm+'」 '+(role==='admin'?'관리자':'열람용')+' 비밀번호를 바꿨어요');
+  }).catch(function(e){
+    _penBusy=false; if(b){ b.disabled=false; b.textContent='바꾸기'; }
+    var c=(e&&e.code)||'';
+    if(c==='auth/invalid-credential' || c==='auth/wrong-password' || c==='auth/invalid-login-credentials') _penErr('지금 비밀번호가 틀렸어요');
+    else if(c==='auth/user-not-found') _penErr('이 펜션에 그 계정이 없어요');
+    else _penErr(_penErrMsg(e));
+    var oi=document.getElementById('pwcOld'); if(oi) oi.value='';
+  });
+}
+</script>
+
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence, createUserWithEmailAndPassword, inMemoryPersistence } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence, createUserWithEmailAndPassword, inMemoryPersistence, updatePassword } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyClX8eRlHKKTsakkGbUKYDbd86CjEBs-wA",
@@ -6044,6 +6110,13 @@ window.fbSavePension = async function(pid, cfg){
   var o=s.data(), keep={emoji:o.emoji||'🏠', order:o.order||99, active:o.active!==false};
   if(o.createdAt) keep.createdAt=o.createdAt;
   await setDoc(doc(db,'pensions',pid), Object.assign(keep, cfg, {updatedAt:Date.now()}));
+};
+window.fbChangePassword = async function(pension, role, oldPw, newPw){
+  _needMaster();
+  if(role!=='admin' && role!=='view') throw {code:'bad-role', message:'계정 종류가 잘못됐어요'};
+  var ma=_maker();
+  var cred=await signInWithEmailAndPassword(ma, String(pension).toLowerCase()+'-'+role+'@'+LOGIN_DOMAIN, oldPw);
+  try{ await updatePassword(cred.user, newPw); } finally { try{ await signOut(ma); }catch(e){} }
 };
 window.fbSetPensionActive = async function(pid, on){ _needMaster(); await updateDoc(doc(db,'pensions',pid), {active:!!on, updatedAt:Date.now()}); };
 // 로그아웃 : 기기에 저장된 예약까지 지우고 처음 화면으로
@@ -6299,9 +6372,12 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-02-05'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-02-06'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-02-06', items:[
+      '🔑 비밀번호 바꾸기 (총괄, 펜션 관리 화면) — 펜션·관리자/열람용을 고르고 지금 비밀번호 + 새 비밀번호. 스테이 유·느긋하게 포함. 바꾸면 그 계정으로 들어와 있던 기기는 잠시 뒤 로그아웃'
+  ]},
   { v:'2026-12-02-05', items:[
       '⚙ 펜션 관리 탭 (총괄만) — 새 펜션 추가(이름·짧은 이름·객실·기준 인원·전체대관·옵션·가격, 관리자·열람용 비밀번호) → 계정과 로그인 목록이 바로 생김',
       '펜션 고치기(가격·인원·옵션) · 사용 중지/다시 사용 — 사용 중지하면 로그인 목록에서 빠지고 그 펜션 계정은 들어올 수 없음 (예약 자료는 보관)',
