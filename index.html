@@ -27,6 +27,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .tab.act-a{background:#E1F5EE;color:#0F6E56;border-color:#5DCAA5}
 .tab.act-b{background:#EEEDFE;color:#534AB7;border-color:#AFA9EC}
 .tab.act-all{background:#E6F1FB;color:#185FA5;border-color:#85B7EB}
+.tab.act-p{background:#FFF4E0;color:#8A5A00;border-color:#F0C27A}
 .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
 .month-label{font-size:18px;font-weight:600}
 .nav-row{display:flex;gap:6px;align-items:center}
@@ -62,6 +63,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .dp-pension{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;flex-shrink:0}
 .dp-pa{background:#E1F5EE;color:#0F6E56}
 .dp-pb{background:#EEEDFE;color:#534AB7}
+.dp-px{background:#FFF4E0;color:#8A5A00}
 .dp-room{font-size:12px;font-weight:500;color:#666}
 .dp-name{font-size:14px;font-weight:600;flex:1}
 .dp-paid{font-size:10px;padding:2px 7px;border-radius:10px;flex-shrink:0;font-weight:500}
@@ -178,6 +180,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .ev-b{background:#EEEDFE;color:#3C3489}
 .ev-ua{background:#FAEEDA;color:#633806}
 .ev-ub{background:#FAECE7;color:#711B0C}
+.ev-p{background:#FFF4E0;color:#7A4A00}
+.ev-up{background:#FAECE7;color:#711B0C}
 .xb{font-size:9px;opacity:.5;cursor:pointer;flex-shrink:0}
 .more{font-size:9px;color:#378ADD;font-weight:600;padding:1px 2px}
 .holiday-label{font-size:8px;color:#d63031;font-weight:600;padding:1px 3px;border-radius:3px;background:#fff0f0;margin-bottom:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;line-height:1.3}
@@ -378,7 +382,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="tab" id="tabREVIEW" onclick="switchP('REVIEW')" style="border-color:#d0d0d0;">📝 리뷰</button>
       <button class="tab" id="tabSTATS" onclick="switchP('STATS')" style="border-color:#d0d0d0;">📊 통계</button>
     </div>
-    <button onclick="openThaiView()" style="flex-shrink:0;margin-left:8px;padding:7px 12px;border:1px solid #e0e0e0;border-radius:20px;background:#fff;font-size:12px;font-weight:600;cursor:pointer;color:#666;white-space:nowrap;">🇹🇭 วันนี้</button>
+    <button id="thaiBtn" onclick="openThaiView()" style="flex-shrink:0;margin-left:8px;padding:7px 12px;border:1px solid #e0e0e0;border-radius:20px;background:#fff;font-size:12px;font-weight:600;cursor:pointer;color:#666;white-space:nowrap;">🇹🇭 วันนี้</button>
   </div>
   <!-- 권한 배지 -->
   <div id="roleBadge" style="display:flex;align-items:center;justify-content:space-between;margin:.5rem 0 0;padding:.45rem .75rem;border-radius:10px;font-size:12px;"></div>
@@ -398,6 +402,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div class="grid-month-label" id="gridMonthLabel"></div>
   <div class="grid" id="grid"></div>
   <div id="statsPanel" style="display:none;"></div>
+  <div id="vacPanel" style="display:none;"></div>
   <div id="smsPanel" style="display:none;"></div>
   <div id="reviewPanel" style="display:none;"></div>
   <button class="add-btn" onclick="openNew()">+ 새 예약 추가</button>
@@ -553,11 +558,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 var isAdmin = false;
 var _loginPension = 'A';
 var LOGIN_CHOICES = [{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'},{id:'MASTER',label:'👑 총괄'}];
+// 🏘 [2단계] 새 펜션(서버 설정) 버튼을 스테이 유·느긋하게 뒤, 총괄 앞에 끼워 넣음
+function _loginChoices(){
+  var list=[{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'}];
+  if(typeof partnerIds==='function') partnerIds().forEach(function(pid){ var m=penMeta(pid); list.push({id:pid,label:m.emoji+' '+m.name}); });
+  list.push({id:'MASTER',label:'👑 총괄'});
+  return list;
+}
 function renderLoginChoices(){
   var box=document.getElementById('loginPensionBtns'); if(!box) return;
-  box.innerHTML=LOGIN_CHOICES.map(function(c){
+  box.style.flexWrap='wrap';
+  box.innerHTML=_loginChoices().map(function(c){
     var on=(c.id===_loginPension);
-    return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="flex:1;padding:9px 4px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'#378ADD':'#e0e0e0')+';background:'+(on?'#EAF3FC':'#fff')+';color:'+(on?'#185FA5':'#777')+';">'+c.label+'</button>';
+    return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="flex:1 1 30%;padding:9px 4px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'#378ADD':'#e0e0e0')+';background:'+(on?'#EAF3FC':'#fff')+';color:'+(on?'#185FA5':'#777')+';">'+c.label+'</button>';
   }).join('');
 }
 function selectLoginPension(id){
@@ -567,7 +580,7 @@ function selectLoginPension(id){
   var i=document.getElementById('pwInput'); if(i) i.focus();
 }
 (function(){
-  try{ var s=localStorage.getItem('pension_login_choice'); if(s && LOGIN_CHOICES.some(function(c){return c.id===s;})) _loginPension=s; }catch(e){}
+  try{ var s=localStorage.getItem('pension_login_choice'); if(s) _loginPension=s; /* 새 펜션은 서버 설정을 읽은 뒤 버튼이 생김 */ }catch(e){}
   renderLoginChoices();
   setTimeout(function(){ var i=document.getElementById('pwInput'); if(i) i.focus(); },100);
 })();
@@ -603,6 +616,8 @@ window.onAuthProfile=function(prof){
 // 로그아웃 상태
 window.onAuthSignedOut=function(){
   isAdmin=false; window.__profile=null;
+  try{ bookings=[]; staffDayoffs=[]; localStorage.removeItem('pension_bookings'); }catch(e){}
+  window.__vacancy=[]; window.__vacancyIds={};
   document.getElementById('mainApp').style.display='none';
   document.getElementById('lockScreen').style.display='flex';
   renderLoginChoices();
@@ -611,11 +626,17 @@ function _isDirectProfile(p){ return !!p && (p.role==='master' || p.pension==='A
 // 자기 펜션 탭만 보이게 (총괄은 전부)
 function applyPensionScope(prof){
   var master=(prof.role==='master');
-  var allowed=master ? ['A','B','ALL'] : [prof.pension];
-  ['A','B','ALL'].forEach(function(x){ var t=document.getElementById('tab'+x); if(t) t.style.display=(allowed.indexOf(x)>=0)?'':'none'; });
+  var pens=['A','B'].concat(typeof partnerIds==='function'?partnerIds():[]);
+  var allowed=master ? pens.concat(['ALL']) : (prof.role==='admin' ? [prof.pension,'ALL'] : [prof.pension]);   // 🛏 관리자도 전체 보기 (빈방만)
+  pens.concat(['ALL']).forEach(function(x){ var t=document.getElementById('tab'+x); if(t) t.style.display=(allowed.indexOf(x)>=0)?'':'none'; });
+  // 새 펜션 계정은 처음엔 리뷰·태국어 화면 없음 (필요하면 나중에 기능 켜기)
+  var direct=_isDirectProfile(prof);
+  var tr=document.getElementById('tabREVIEW'); if(tr) tr.style.display=direct?'':'none';
+  var tb=document.getElementById('thaiBtn'); if(tb) tb.style.display=direct?'':'none';
+  if(!direct && (curP==='REVIEW') && typeof switchP==='function') switchP(prof.pension);
   var sel=document.getElementById('mPension');
   if(sel) Array.prototype.forEach.call(sel.options,function(o){ var off=(!master && o.value!==prof.pension); o.hidden=off; o.disabled=off; });
-  if(!master && curP!==prof.pension && ['A','B','ALL'].indexOf(curP)>=0){ curP=prof.pension; if(typeof switchP==='function') switchP(prof.pension); }
+  if(!master && curP!==prof.pension && pens.concat(['ALL']).indexOf(curP)>=0){ curP=prof.pension; if(typeof switchP==='function') switchP(prof.pension); }
 }
 // 로그아웃 : 이 기기에 남은 예약 사본도 지움
 var _logoutArmedAt=0;
@@ -834,8 +855,9 @@ var ANNEX_ROOM_VALS=['별관-1A','별관-1B','별관-2A','별관-2B','별관-2C'
 var ANNEX_ALL_VAL='별관-별관 전체';
 var STAY_B_ROOM_VALS=['스테이 1','스테이 2','스테이 3','스테이 4','스테이 독채 2층'];
 var STAY_B_ALL_VAL='전체대관';
-function roomsCollide(r1,r2){
+function roomsCollide(r1,r2,pen){
   if(r1===r2) return true;
+  if(isPartner(pen)){ var pa=PARTNERS[pen].allRoom; return !!pa && (r1===pa || r2===pa); }
   if(r1===ANNEX_ALL_VAL && ANNEX_ROOM_VALS.indexOf(r2)>=0) return true;
   if(r2===ANNEX_ALL_VAL && ANNEX_ROOM_VALS.indexOf(r1)>=0) return true;
   if(r1===STAY_B_ALL_VAL && STAY_B_ROOM_VALS.indexOf(r2)>=0) return true;
@@ -848,7 +870,7 @@ function findRoomConflict(pension,room,ci,co,excludeId){
     var b=bookings[i];
     if(excludeId && b.id===excludeId) continue;
     if(b.pension!==pension) continue;
-    if(!roomsCollide(b.room,room)) continue;
+    if(!roomsCollide(b.room,room,pension)) continue;
     if(b.checkIn<co && b.checkOut>ci) return b;   // 날짜 겹침
   }
   return null;
@@ -1183,15 +1205,155 @@ function getHolidayName(ds){
   render();
 })();
 
+/* 🏘 [2단계] 새 펜션(위탁) 설정 — 서버 pensions 자료에서 읽음
+   스테이 유(A)·느긋하게(B)는 앱 안 설정을 그대로 쓰고, 새 펜션만 이 설정으로 객실·옵션·이름을 정한다.
+   설정 예 : {name, emoji, order, rooms:[...], allRoom:'전체대관'|null, options:[{key,label,price,count,unit}], baseCapacity:{객실:인원}, channels:[...], active} */
+var PARTNERS = {}, PARTNER_ORDER = [];
+function isPartner(p){ return !!(p && PARTNERS[p]); }
+function partnerIds(){ return PARTNER_ORDER.slice(); }
+function penMeta(p){
+  if(p==='A') return {name:'스테이 유 풀빌라',short:'스테이 유',cal:'스테이유',emoji:'🏊',cls:'dp-pa',ev:'ev-a',evu:'ev-ua',tab:'act-a',color:'#0F6E56',bg:'#E1F5EE',dot:'#1D9E75'};
+  if(p==='B') return {name:'스테이 느긋하게',short:'스테이 느긋',cal:'느긋하게',emoji:'🌿',cls:'dp-pb',ev:'ev-b',evu:'ev-ub',tab:'act-b',color:'#534AB7',bg:'#EEEDFE',dot:'#7F77DD'};
+  var c=PARTNERS[p]||{};
+  return {name:c.name||'펜션',short:c.name||'펜션',cal:c.short||c.name||'펜션',emoji:c.emoji||'🏠',cls:'dp-px',ev:'ev-p',evu:'ev-up',tab:'act-p',color:'#8A5A00',bg:'#FFF4E0',dot:'#E0A030'};
+}
+function isPensionTab(p){ return p==='A' || p==='B' || isPartner(p); }
+// 새 펜션 옵션 키 'p__키' → 화면 이름
+function optLabel(key){
+  if(key && key.indexOf('__')>0){ var p=key.split('__')[0], k=key.split('__').slice(1).join('__'), c=PARTNERS[p];
+    var o=c && (c.options||[]).filter(function(x){return x.key===k;})[0]; return o ? (o.label||o.key) : k; }
+  return key;
+}
+// 서버 설정을 받으면 등록 → 로그인 버튼·탭·예약 창 펜션 목록을 다시 그림
+function registerPartners(list){
+  PARTNERS={}; PARTNER_ORDER=[];
+  (list||[]).filter(function(c){ return c && c.id && c.active!==false; })
+    .sort(function(a,b){ return (a.order||99)-(b.order||99); })
+    .forEach(function(c){
+      PARTNERS[c.id]=c; PARTNER_ORDER.push(c.id);
+      (c.options||[]).forEach(function(o){ var nk=c.id+'__'+o.key; OPT_PRICE[nk]=o.price||0; if(o.count && OPT_COUNT_ITEMS.indexOf(nk)<0) OPT_COUNT_ITEMS.push(nk); });
+    });
+  // 탭 (느긋하게 탭 뒤에)
+  Array.prototype.forEach.call(document.querySelectorAll('.tab-partner'),function(e){ e.remove(); });
+  var anchor=document.getElementById('tabB');
+  PARTNER_ORDER.slice().reverse().forEach(function(pid){
+    var m=penMeta(pid), bt=document.createElement('button');
+    bt.className='tab tab-partner'+(curP===pid?' act-p':''); bt.id='tab'+pid; bt.textContent=m.emoji+' '+m.name;
+    bt.onclick=function(){ switchP(pid); };
+    if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(bt, anchor.nextSibling);
+  });
+  // 예약 창 펜션 선택
+  var sel=document.getElementById('mPension');
+  if(sel){
+    Array.prototype.forEach.call(sel.querySelectorAll('option[data-partner]'),function(o){ o.remove(); });
+    PARTNER_ORDER.forEach(function(pid){ var m=penMeta(pid), o=document.createElement('option'); o.value=pid; o.textContent=m.emoji+' '+m.name; o.setAttribute('data-partner','1'); sel.appendChild(o); });
+  }
+  if(typeof renderLoginChoices==='function') renderLoginChoices();
+  if(window.__profile){ applyPensionScope(window.__profile); applyRole(); if(typeof render==='function') render(); }
+}
+// 새 펜션 예약 창 옵션 (설정에 적힌 옵션을 체크칸·수량칸으로)
+function _partnerOptsHTML(p){
+  var h='', btn='width:26px;height:26px;border:1px solid #e0e0e0;border-radius:8px;background:#fff;font-size:16px;cursor:pointer;color:#555;display:flex;align-items:center;justify-content:center;';
+  (PARTNERS[p].options||[]).forEach(function(o){
+    var nk=p+'__'+o.key, lbl=escH(o.label||o.key), price=(o.price||0);
+    if(o.count){
+      h+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f5f5f5;">';
+      h+='<label style="display:flex;align-items:center;gap:6px;flex:1;font-size:13px;cursor:pointer;">';
+      h+='<input type="checkbox" id="opt_cb_'+nk+'" onchange="toggleCount(\''+nk+'\')" style="width:18px;height:18px;cursor:pointer;accent-color:#1D9E75;"> '+lbl;
+      h+='<span style="font-size:11px;color:#888;margin-left:2px;">'+price.toLocaleString()+'원/'+escH(o.unit||'개')+'</span></label>';
+      h+='<div id="count_box_'+nk+'" style="display:none;align-items:center;gap:4px;">';
+      h+='<button type="button" onclick="adjCount(\''+nk+'\',-1)" style="'+btn+'">−</button>';
+      h+='<span id="count_val_'+nk+'" style="min-width:22px;text-align:center;font-size:14px;font-weight:600;">1</span>';
+      h+='<button type="button" onclick="adjCount(\''+nk+'\',1)" style="'+btn+'">+</button></div></div>';
+    } else {
+      h+='<label class="opt-check" style="border-bottom:1px solid #f5f5f5;padding:8px 0;"><input type="checkbox" id="opt_'+nk+'" name="opt" value="'+nk+'" onchange="recalcOpts()"> '+lbl+' <span style="font-size:11px;color:#888;margin-left:auto;">'+price.toLocaleString()+'원</span></label>';
+    }
+  });
+  if(!h) h='<div style="font-size:12px;color:#999;padding:4px 0;">이 펜션에 설정된 옵션이 없어요</div>';
+  return h;
+}
+/* 🛏 [2단계 2-2] 빈방 계산 — 펜션의 실제 객실(전체대관 같은 묶음 방 제외)과 그날 예약된 객실로 계산 */
+function _penRooms(p){
+  if(p==='A') return {rooms:ROOMS_A['본관'].map(function(r){ return '본관-'+r; }), all:null, label:function(v){ return v.replace('본관-','')+'호'; }};
+  if(p==='B') return {rooms:STAY_B_ROOM_VALS.slice(), all:STAY_B_ALL_VAL, label:function(v){ return v; }};
+  var c=PARTNERS[p]||{};
+  return {rooms:(c.rooms||[]).filter(function(r){ return r!==c.allRoom; }), all:c.allRoom||null, label:function(v){ return v; }};
+}
+function _vacOf(p, occ){
+  var pr=_penRooms(p), allBooked=!!pr.all && occ.indexOf(pr.all)>=0;
+  var free=pr.rooms.filter(function(r){ return !allBooked && occ.indexOf(r)<0; });
+  return {free:free, total:pr.rooms.length, booked:pr.rooms.length-free.length, label:pr.label};
+}
+// 빈방 계산 자료 : 총괄은 예약 전부, 관리자는 객실·날짜 사본(+ 아직 사본이 없는 자기 예약)
+function _vacSource(){
+  var prof=window.__profile||{};
+  if(prof.role==='master') return bookings;
+  var ids=window.__vacancyIds||{};
+  return (window.__vacancy||[]).concat(bookings.filter(function(b){ return !ids[b.id]; }));
+}
+function _vacRowsHTML(ds, src, clickable){
+  var h='';
+  ['A','B'].concat(partnerIds()).forEach(function(p){
+    var occ=src.filter(function(b){ return b.pension===p && ds>=b.checkIn && ds<b.checkOut; }).map(function(b){ return b.room; });
+    var v=_vacOf(p,occ), m=penMeta(p);
+    var chips=v.free.length ? v.free.map(function(r){ return '<span class="dp-vacant-chip">'+escH(v.label(r))+'</span>'; }).join('') : '<span style="font-size:11px;color:#C0392B;font-weight:600;">만실</span>';
+    var canGo = clickable && (clickable===true || clickable===p);
+    h+='<div style="display:flex;align-items:flex-start;gap:8px;padding:8px 2px;border-bottom:1px solid #f0f0f0;'+(canGo?'cursor:pointer;':'')+'"'+(canGo?' onclick="switchP(\''+p+'\')" title="누르면 이 펜션의 자세한 예약을 봅니다"':'')+'>';
+    h+='<span class="dp-pension '+m.cls+'" style="flex-shrink:0;min-width:104px;text-align:center;">'+escH(m.name)+'</span>';
+    h+='<span style="flex-shrink:0;font-size:11px;color:#666;padding-top:3px;white-space:nowrap;">예약 '+v.booked+' · 빈방 '+v.free.length+'</span>';
+    h+='<span style="display:flex;flex-wrap:wrap;gap:4px;">'+chips+'</span></div>';
+  });
+  return h;
+}
+// 전체 보기 날짜 칸 (총괄) : 펜션별로 간략하게, 펜션을 누르면 그 펜션 탭에서 자세히
+function _renderDayPanelCompact(){
+  var panel=document.getElementById('dayPanel'), d=pd(selDate);
+  var label=d.getFullYear()+'년 '+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+DAYS[d.getDay()]+')';
+  var addBtnHtml = (isAdmin && !_isAdminAll()) ? '<button class="dp-add-btn" onclick="openNew(\''+selDate+'\')">+ 추가</button>' : '';
+  var h='<div class="day-panel"><div class="day-panel-header"><div class="dp-title-wrap"><button class="dp-nav-btn" onclick="shiftDay(-1)" title="이전 날">‹</button><div><span class="day-panel-title">'+label+' 전체 펜션</span></div><button class="dp-nav-btn" onclick="shiftDay(1)" title="다음 날">›</button></div><div class="day-panel-actions">'+addBtnHtml+'<button class="dp-close-btn" onclick="clearDay()">✕</button></div></div>';
+  var prof=window.__profile||{}, isMaster=(prof.role==='master');
+  h+=_vacRowsHTML(selDate, isMaster ? bookings : _vacSource(), isMaster ? true : prof.pension);
+  h+='<div style="font-size:11px;color:#999;margin-top:6px;">'+(isMaster?'펜션 이름을 누르면 그 펜션의 자세한 예약을 봅니다':'다른 펜션은 빈방만 보여요 · 우리 펜션 이름을 누르면 자세한 예약을 봅니다')+'</div></div>';
+  panel.innerHTML=h;
+}
+// 🛏 「전체 빈방」 탭 : 한 달 달력 (칸마다 펜션별 빈방 수, 날짜를 누르면 빈방 이름)
+var vacCur=null, vacSel=null;
+function renderVac(){
+  var el=document.getElementById('vacPanel'); if(!el) return;
+  if(!vacCur){ var t0=new Date(); vacCur=new Date(t0.getFullYear(), t0.getMonth(), 1); }
+  var y=vacCur.getFullYear(), m=vacCur.getMonth(), first=new Date(y,m,1), last=new Date(y,m+1,0).getDate();
+  var src=_vacSource(), pens=['A','B'].concat(partnerIds()), today=dk(new Date());
+  var h='<div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px;"><button class="nav-btn" onclick="vacMonth(-1)">&#8249;</button><b style="font-size:15px;">🛏 '+y+'년 '+(m+1)+'월 전체 빈방</b><button class="nav-btn" onclick="vacMonth(1)">&#8250;</button></div>';
+  h+='<div style="font-size:11px;color:#888;margin-bottom:6px;line-height:1.5;">'+pens.map(function(p){ var mm=penMeta(p); return mm.emoji+' '+escH(mm.short); }).join(' · ')+'<br>숫자는 빈방 수 (회색 0 = 만실) · 날짜를 누르면 빈방 이름 · 손님 정보는 보이지 않아요</div>';
+  h+='<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;">';
+  ['일','월','화','수','목','금','토'].forEach(function(dn,i){ h+='<div style="text-align:center;font-size:11px;color:'+(i===0?'#c0392b':i===6?'#185FA5':'#888')+';padding:2px 0;">'+dn+'</div>'; });
+  for(var i=0;i<first.getDay();i++) h+='<div></div>';
+  for(var dd=1; dd<=last; dd++){
+    var ds=y+'-'+pad(m+1)+'-'+pad(dd), past=ds<today, sel=(ds===vacSel);
+    var cnts=pens.map(function(p){
+      var occ=src.filter(function(b){ return b.pension===p && ds>=b.checkIn && ds<b.checkOut; }).map(function(b){ return b.room; });
+      var v=_vacOf(p,occ), mm=penMeta(p);
+      return '<div style="font-size:10px;line-height:1.35;white-space:nowrap;font-weight:'+(v.free.length?'600':'400')+';color:'+(v.free.length?mm.color:'#bbb')+';">'+mm.emoji+v.free.length+'</div>';
+    }).join('');
+    h+='<div onclick="vacPick(\''+ds+'\')" style="cursor:pointer;overflow:hidden;border:1px solid '+(sel?'#378ADD':ds===today?'#85B7EB':'#eee')+';background:'+(sel?'#EAF3FC':past?'#fafafa':'#fff')+';border-radius:8px;padding:3px 3px 4px;min-height:54px;opacity:'+(past?'.55':'1')+';"><div style="font-size:11px;font-weight:600;color:#555;">'+dd+'</div>'+cnts+'</div>';
+  }
+  h+='</div>';
+  if(vacSel){ var sd=pd(vacSel); h+='<div class="day-panel" style="margin-top:10px;"><div style="font-weight:700;font-size:14px;margin-bottom:4px;">'+(sd.getMonth()+1)+'월 '+sd.getDate()+'일 ('+DAYS[sd.getDay()]+') 빈방</div>'+_vacRowsHTML(vacSel, src, false)+'</div>'; }
+  el.innerHTML=h;
+}
+function vacMonth(n){ vacCur=new Date(vacCur.getFullYear(), vacCur.getMonth()+n, 1); vacSel=null; renderVac(); }
+function vacPick(ds){ vacSel=(vacSel===ds)?null:ds; renderVac(); }
 function getRooms(p){
+  if(isPartner(p)) return (PARTNERS[p].rooms||[]).map(function(r){ return {label:r,val:r}; });
   if(p==='A'){var r=[];Object.keys(ROOMS_A).forEach(function(w){ROOMS_A[w].forEach(function(rm){r.push({label:(w==='본관'?rm+'호':'['+w+'] '+rm),val:w+'-'+rm})})});return r}
   return ROOMS_B.map(function(r){return{label:r,val:r}})
 }
 function getOpts(p,room){
+  if(isPartner(p)) return (PARTNERS[p].options||[]).map(function(o){ return p+'__'+o.key; });
   if(p==='A')return OPTS_A;
   return room==='스테이 4'?OPTS_B_S4:OPTS_B_ALL;
 }
-function getAllOpts(p){return p==='A'?OPTS_A:OPTS_B_S4}
+function getAllOpts(p){ if(isPartner(p)) return getOpts(p); return p==='A'?OPTS_A:OPTS_B_S4; }
 
 // 옵션 요금 계산 (options: [{key, count, coupon, pendingPayment}] 또는 구버전 문자열 배열 호환)
 // 🍖 프리미엄 BBQ(ONSITE_PAY_OPTS)는 결제 여부와 무관하게 전체 매출에서 제외하고 별도 집계함
@@ -1381,16 +1543,19 @@ function calcCashAmount(b){
 
 function switchP(p){
   curP=p;
-  ['A','B','ALL','STATS','SMS','REVIEW'].forEach(function(x){
+  ['A','B','ALL','VAC','STATS','SMS','REVIEW'].concat(partnerIds()).forEach(function(x){
     var t=document.getElementById('tab'+x);
     if(!t)return;
     t.className='tab';
-    if(x===p)t.className='tab '+(p==='A'?'act-a':p==='B'?'act-b':p==='ALL'?'act-all':p==='STATS'?'act-stats':p==='SMS'?'act-sms':p==='REVIEW'?'act-sms':'');
+    if(isPartner(x)) t.className='tab tab-partner';
+    if(x===p)t.className='tab '+(isPartner(p)?'tab-partner act-p':p==='A'?'act-a':p==='B'?'act-b':p==='ALL'||p==='VAC'?'act-all':p==='STATS'?'act-stats':p==='SMS'?'act-sms':p==='REVIEW'?'act-sms':'');
   });
   var isStats=(p==='STATS');
   var isSms=(p==='SMS');
   var isReview=(p==='REVIEW');
-  var isCal=(!isStats&&!isSms&&!isReview);
+  var isVac=(p==='VAC');
+  var isCal=(!isStats&&!isSms&&!isReview&&!isVac);
+  var vp=document.getElementById('vacPanel'); if(vp) vp.style.display=isVac?'':'none';
   var rp=document.getElementById('reviewPanel'); if(rp) rp.style.display=isReview?'':'none';
   document.getElementById('banner').style.display=isCal?'':'none';
   var ts=document.getElementById('todayStrip'); if(ts) ts.style.display=isCal?'':'none';
@@ -1403,7 +1568,8 @@ function switchP(p){
   var hdr=document.querySelector('.header');if(hdr)hdr.style.display=isCal?'':'none';
   var addBtn=document.querySelector('.add-btn');if(addBtn)addBtn.style.display=(!isCal||!isAdmin)?'none':'';
   var fab=document.querySelector('.fab');if(fab)fab.style.display=(!isCal||!isAdmin)?'none':'flex';
-  if(isStats){renderStats();}
+  if(isVac){renderVac();}
+  else if(isStats){renderStats();}
   else if(isSms){renderSMS();}
   else if(isReview){renderReview();}
   else{render();}
@@ -1435,6 +1601,10 @@ function render(){
     void gml.offsetWidth;
     gml.classList.add('flash');
   }
+  // 🛏 관리자 전체 보기 : 매출·예약 배너 없이 요약 + 빈방 달력만
+  var _aa=_isAdminAll();
+  ['banner','summary','todayStrip'].forEach(function(id){ var e=document.getElementById(id); if(e && _aa) e.style.display='none'; });
+  if(_aa){ if(!selDate) selDate=dk(new Date()); renderDayPanel(); renderGrid(y,m); return; }
   renderBanner(y,m);
   if(typeof renderTodayStrip==='function') renderTodayStrip();   // 아래쪽 스크립트에 정의 — 첫 렌더 땐 아직 없을 수 있음
   renderSummary(y,m);
@@ -1491,8 +1661,8 @@ function renderBanner(y,m){
   });
   var tdTotal=tdVis.reduce(function(s,b){return s+(b.amount||0)},0);
   var tdPaid=tdVis.filter(function(b){return b.paid}).reduce(function(s,b){return s+(b.amount||0)},0);
-  var pName=curP==='A'?'스테이 유 풀빌라':curP==='B'?'스테이 느긋하게':'전체 펜션';
-  var dotC=curP==='A'?'#1D9E75':curP==='B'?'#7F77DD':'#378ADD';
+  var pName=isPensionTab(curP)?penMeta(curP).name:'전체 펜션';
+  var dotC=isPensionTab(curP)?penMeta(curP).dot:'#378ADD';
   // 🍖 이틀 전 프리미엄 BBQ 주문 미리 알림 (오늘·내일·모레 체크인) — 보고 있는 달과 무관하게 항상 표시
   var h=renderBBQReminderHTML();
   h+='<div class="banner"><div class="banner-title"><span style="width:8px;height:8px;border-radius:50%;background:'+dotC+';display:inline-block;flex-shrink:0"></span>'+y+'년 '+MONTHS[m]+' — '+pName+'</div>';
@@ -1500,7 +1670,7 @@ function renderBanner(y,m){
   if(curP==='ALL'){
     var cA=bookings.filter(function(b){return b.checkIn<=me&&b.checkOut>ms&&b.pension==='A'}).length;
     var cB=bookings.filter(function(b){return b.checkIn<=me&&b.checkOut>ms&&b.pension==='B'}).length;
-    h+='<div class="brow"><span class="blbl">월말 기준 예약 객실</span><span class="bval"><span class="tag tag-a">유 풀빌라 '+cA+'실</span> <span class="tag tag-b">느긋하게 '+cB+'실</span></span></div>';
+    h+='<div class="brow"><span class="blbl">월말 기준 예약 객실</span><span class="bval"><span class="tag tag-a">유 풀빌라 '+cA+'실</span> <span class="tag tag-b">느긋하게 '+cB+'실</span>'+partnerIds().map(function(pid){ var cP=bookings.filter(function(b){return b.checkIn<=me&&b.checkOut>ms&&b.pension===pid}).length; return ' <span class="tag" style="background:#FFF4E0;color:#8A5A00">'+escH(penMeta(pid).name)+' '+cP+'실</span>'; }).join('')+'</span></div>';
   } else {
     var occDates=[];vis.forEach(function(b){var s=pd(b.checkIn),e=pd(b.checkOut);while(s<e){var k=dk(s);if(occDates.indexOf(k)<0)occDates.push(k);s.setDate(s.getDate()+1);}});
     h+='<div class="brow"><span class="blbl">이달 예약 박수 합계</span><span class="bval">'+vis.reduce(function(s,b){return s+Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000)},0)+'박 / '+vis.length+'건</span></div>';
@@ -1596,6 +1766,7 @@ function renderSummary(y,m){
 function renderDayPanel(){
   var panel=document.getElementById('dayPanel');
   if(!selDate){panel.innerHTML='';return}
+  if(curP==='ALL' && !isLangTH){ _renderDayPanelCompact(); return; }   // 🛏 [2-2] 전체 보기는 펜션별 간략히
   var d=pd(selDate);
   var TH = isLangTH;
   // 날짜 라벨
@@ -1643,18 +1814,18 @@ function renderDayPanel(){
       // 태국어 번역값
       var pensionLabel, roomLabel, paidLabel, ciLabel, coLabel, nightLabel, pplLabel, telLabel, amtLabel;
       if(TH){
-        pensionLabel = b.pension==='A' ? 'สเตย์ ยู' : 'สเตย์ นึก';
+        pensionLabel = isPartner(b.pension) ? penMeta(b.pension).short : (b.pension==='A' ? 'สเตย์ ยู' : 'สเตย์ นึก');
         roomLabel = rd ? (THAI_ROOMS_A[rd] || rd) : '';
         paidLabel = b.paid ? '✅ ชำระแล้ว' : '⚠️ ยังไม่ชำระ';
         ciLabel='เช็คอิน'; coLabel='เช็คเอาท์'; nightLabel='คืน'; pplLabel='จำนวนคน'; telLabel='โทร'; amtLabel='ยอดชำระ';
       } else {
-        pensionLabel = b.pension==='A' ? '스테이 유' : '스테이 느긋';
+        pensionLabel = penMeta(b.pension).short;
         roomLabel = rd;
         paidLabel = b.paid ? '입금완료' : '미입금';
         ciLabel='체크인'; coLabel='체크아웃'; nightLabel='박'; pplLabel='인원'; telLabel='연락처'; amtLabel='금액';
       }
       h+='<div class="'+cardClass+'" data-bid="'+escH(b.id)+'" '+cardClick+'>';
-      h+='<div class="dp-top"><span class="dp-pension '+(b.pension==='A'?'dp-pa':'dp-pb')+'">'+pensionLabel+'</span>';
+      h+='<div class="dp-top"><span class="dp-pension '+penMeta(b.pension).cls+'">'+pensionLabel+'</span>';
       if(roomLabel)h+='<span class="dp-room">'+roomLabel+'</span>';
       h+='<span class="dp-name">'+escH(b.name)+'</span>';
       if(b.checkedIn) h+='<span class="dp-checkin-badge">✅ 입실완료</span>';
@@ -1722,7 +1893,9 @@ function renderDayPanel(){
           else if(key==='인원추가'||key==='인원추가-B') ic='👤';
           else if(key==='애견추가'||key==='애견추가-B') ic='🐾';
           else ic='🌙';
+          if(key.indexOf('__')>0) ic='🔸';   // 🏘 새 펜션 옵션
           var ol=TH?(THAI_OPTS[key]||key):key;
+          if(key.indexOf('__')>0) ol=optLabel(key);   // 🏘 새 펜션 옵션 이름
           if(!TH && /-쿠폰$/.test(key)) ol=key.replace('-쿠폰',' 🎟️쿠폰');   // 쿠폰 칸은 '온수풀 🎟️쿠폰'처럼
           // 프리미엄 BBQ는 짧게 표시
           if(key.indexOf('프리미엄BBQ-')===0) ol=key.replace('프리미엄BBQ-', '프리미엄BBQ ');
@@ -1804,12 +1977,19 @@ function renderDayPanel(){
 
   function getVacant(pension){
     var allRooms = [];
-    if(pension==='A'){
+    if(isPartner(pension)){
+      (PARTNERS[pension].rooms||[]).forEach(function(r){ allRooms.push({val:r, label:r, wing:''}); });
+    } else if(pension==='A'){
       Object.keys(ROOMS_A).forEach(function(w){
         ROOMS_A[w].forEach(function(rm){ allRooms.push({val:w+'-'+rm, label:rm, wing:w}); });
       });
     } else {
       ROOMS_B.forEach(function(r){ allRooms.push({val:r, label:r, wing:''}); });
+    }
+    if(isPartner(pension)){   // 🏘 새 펜션 : 그 펜션 예약만으로 빈방 계산
+      var pOcc=bookings.filter(function(b){ return b.pension===pension && selDate>=b.checkIn && selDate<b.checkOut; }).map(function(b){ return b.room; });
+      var pAll=PARTNERS[pension].allRoom, pAllB=!!pAll && pOcc.indexOf(pAll)>=0, pAnyB=!!pAll && pOcc.some(function(x){ return x!==pAll; });
+      return allRooms.filter(function(r){ if(pOcc.indexOf(r.val)>=0) return false; if(pAllB) return false; if(pAnyB && r.val===pAll) return false; return true; });
     }
     return allRooms.filter(function(r){
       if(CLOSED_ROOM_RE.test(r.val)) return false;   // 🚫 운영 종료한 별관은 빈 객실로 안 보임
@@ -1822,7 +2002,7 @@ function renderDayPanel(){
     });
   }
 
-  var pensionsToShow = curP==='ALL' ? ['A','B'] : [curP];
+  var pensionsToShow = curP==='ALL' ? ['A','B'].concat(partnerIds()) : [curP];
   var hasVacant = false;
   var vh = '';
 
@@ -1832,11 +2012,11 @@ function renderDayPanel(){
     hasVacant = true;
     var penLabel, penClass, thaiRooms;
     if(TH){
-      penLabel = pen==='A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿';
+      penLabel = isPartner(pen) ? penMeta(pen).emoji+' '+penMeta(pen).name : (pen==='A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿');
     } else {
-      penLabel = pen==='A' ? '🏊 스테이 유 풀빌라' : '🌿 스테이 느긋하게';
+      penLabel = penMeta(pen).emoji+' '+penMeta(pen).name;
     }
-    penClass = pen==='A' ? 'dp-pa' : 'dp-pb';
+    penClass = penMeta(pen).cls;
     vh += '<div style="margin-bottom:6px;">';
     if(curP==='ALL') vh += '<div style="margin-bottom:5px;"><span class="dp-pension '+penClass+'">'+penLabel+'</span></div>';
     vh += '<div style="display:flex;flex-wrap:wrap;gap:5px;">';
@@ -1857,7 +2037,7 @@ function renderDayPanel(){
 
   // ── 직원 휴무 섹션 ──
   var dayoffsToday = getDayoffsOnDate(selDate);
-  if(dayoffsToday.length > 0 || isAdmin){
+  if((dayoffsToday.length > 0 || isAdmin) && (!window.__profile || _isDirectProfile(window.__profile))){
     var doTitle = TH ? '🌙 พนักงานหยุด' : '🌙 직원 휴무';
     h += '<div class="dp-dayoff-wrap">';
     h += '<div class="dp-dayoff-head"><span class="dp-dayoff-title">'+doTitle+(dayoffsToday.length>0?' ('+dayoffsToday.length+')':'')+'</span>';
@@ -1908,7 +2088,34 @@ function shiftDay(delta){
   updateThaiBtn();
 }
 
+function _isAdminAll(){ return curP==='ALL' && !!window.__profile && window.__profile.role==='admin'; }
+// 🛏 관리자 전체 보기 달력 : 칸마다 펜션 짧은 이름 + 빈방 수 (0 = 만실, 회색)
+function _renderVacGrid(y,m){
+  var grid=document.getElementById('grid'); grid.innerHTML='';
+  DAYS.forEach(function(d){ var el=document.createElement('div'); el.className='dlbl'; el.textContent=d; grid.appendChild(el); });
+  var first=new Date(y,m,1).getDay(), lastDay=new Date(y,m+1,0).getDate(), today=dk(new Date());
+  var src=_vacSource(), pens=['A','B'].concat(partnerIds());
+  for(var i=0;i<first;i++){ var em=document.createElement('div'); em.className='cell'; em.style.background='#fafafa'; em.style.cursor='default'; grid.appendChild(em); }
+  for(var dd=1; dd<=lastDay; dd++){
+    var ds=y+'-'+pad(m+1)+'-'+pad(dd), past=ds<today;
+    var c=document.createElement('div'); c.className='cell';
+    if(ds===selDate) c.style.background='#EAF3FC';
+    if(past) c.style.opacity='.55';
+    var inner='<div style="font-size:11px;font-weight:600;color:'+(ds===today?'#185FA5':'#555')+';">'+dd+'</div>';
+    pens.forEach(function(p){
+      var occ=src.filter(function(b){ return b.pension===p && ds>=b.checkIn && ds<b.checkOut; }).map(function(b){ return b.room; });
+      var v=_vacOf(p,occ), mm=penMeta(p), n=v.free.length;
+      inner+='<div style="display:flex;justify-content:space-between;gap:2px;font-size:10px;line-height:1.4;white-space:nowrap;color:'+(n?mm.color:'#bbb')+';"><span style="overflow:hidden;text-overflow:ellipsis;">'+escH(mm.cal)+'</span><b>'+n+'</b></div>';
+    });
+    c.innerHTML=inner;
+    (function(dsx){ c.onclick=function(){ selDate=dsx; renderDayPanel(); _renderVacGrid(y,m); try{ document.getElementById('dayPanel').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }; })(ds);
+    grid.appendChild(c);
+  }
+  var rem=(7-(first+lastDay)%7)%7;
+  for(var r2=0;r2<rem;r2++){ var em2=document.createElement('div'); em2.className='cell'; em2.style.background='#fafafa'; em2.style.cursor='default'; grid.appendChild(em2); }
+}
 function renderGrid(y,m){
+  if(_isAdminAll()){ _renderVacGrid(y,m); return; }   // 🛏 관리자 전체 보기 = 빈방 수 달력
   var grid=document.getElementById('grid');
   grid.innerHTML='';
   DAYS.forEach(function(d){var el=document.createElement('div');el.className='dlbl';el.textContent=d;grid.appendChild(el)});
@@ -1967,7 +2174,7 @@ function addCell(grid,date,other,today,ry,rm,lastDay){
   }
   evs.slice(0,2).forEach(function(b){
     var el=document.createElement('div');
-    var baseCls=b.paid?(b.pension==='A'?'ev ev-a':'ev ev-b'):(b.pension==='A'?'ev ev-ua':'ev ev-ub');
+    var _pm=penMeta(b.pension); var baseCls='ev '+(b.paid?_pm.ev:_pm.evu);
     if(b.checkedIn) baseCls += ' ev-checked';
     // 🍖 프리미엄 BBQ 옵션이 있으면 강조 클래스 추가 (결제여부 무관)
     var hasPendBBQ = hasAnyPremiumBBQ(b);
@@ -2052,6 +2259,7 @@ function showAlert(type,y,m){
   //  - 박수는 해당 월 구간만 잘라서 합산, 전체대관은 객실 수로 환산
   var mStart=pd(ms), mStartT=mStart.getTime(), mEndExcl=new Date(y,m+1,1);
   function roomUnitsOf(b){
+    if(isPartner(b.pension)){ var pc=PARTNERS[b.pension]; return (pc.allRoom && b.room===pc.allRoom) ? Math.max(1,(pc.rooms||[]).filter(function(r){return r!==pc.allRoom;}).length) : 1; }
     if(b.room==='전체대관') return 5;        // 느긋하게 전체대관
     if(b.room==='별관-별관 전체') return 6;   // 유 풀빌라 별관 전체
     return 1;
@@ -2084,7 +2292,8 @@ function showAlert(type,y,m){
     }
     if(curP==='A') return row('',firstA,lastA);          // 유 풀빌라 탭
     if(curP==='B') return row('',firstB,lastB);          // 느긋하게 탭
-    return row(' · 유 풀빌라',firstA,lastA)+row(' · 느긋하게',firstB,lastB);  // 전체 보기: 펜션별 분리
+    if(isPartner(curP)){ var vP0=all.filter(function(b){return b.pension===curP}); return row('',sumNights(vP0,true),sumNights(vP0,false)); }
+    return row(' · 유 풀빌라',firstA,lastA)+row(' · 느긋하게',firstB,lastB)+partnerIds().map(function(pid){ var vP1=all.filter(function(b){return b.pension===pid}); return row(' · '+penMeta(pid).name,sumNights(vP1,true),sumNights(vP1,false)); }).join('');  // 전체 보기: 펜션별 분리
   }
   if(type==='first'){
     document.getElementById('alertTitle').textContent=y+'년 '+MONTHS[m]+' 월초 예약 현황';
@@ -2133,9 +2342,9 @@ function showUnpaidDetail(){
   unpaidList.forEach(function(b){
     var rd=rdisplay(b);
     var nights=Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000);
-    var penLabel=b.pension==='A'?'스테이 유':'스테이 느긋';
-    var penColor=b.pension==='A'?'#0F6E56':'#534AB7';
-    var penBg=b.pension==='A'?'#E1F5EE':'#EEEDFE';
+    var penLabel=penMeta(b.pension).short;
+    var penColor=penMeta(b.pension).color;
+    var penBg=penMeta(b.pension).bg;
     var ciDate=pd(b.checkIn);
     var dateLabel=(ciDate.getMonth()+1)+'월 '+ciDate.getDate()+'일';
     var chTag=b.channel?'<span class="ch-tag '+CH_CLASS[b.channel]+'">'+b.channel+'</span>':'';
@@ -2213,7 +2422,10 @@ function populateRooms(p){
   // 역방향: 개별 객실이 하나라도 예약되면 '전체' 옵션도 예약 불가
   var anyAnnexBooked=ANNEX_ROOMS.some(function(rm){return bookedRooms.indexOf(rm)>=0;});
   var anyStayBBooked=STAY_B_ROOMS.some(function(rm){return bookedRooms.indexOf(rm)>=0;});
-  var firstAvail=null;
+  // 새 펜션 「전체대관」 : 전체대관이 있으면 다른 방 불가, 다른 방이 하나라도 있으면 전체대관 불가
+  var _pAll=isPartner(p)?PARTNERS[p].allRoom:null;
+  var _pAllBooked=!!_pAll && bookedRooms.indexOf(_pAll)>=0, _pAnyBooked=!!_pAll && bookedRooms.some(function(r){ return r!==_pAll; });
+  if(isPartner(p)){ annexAllBooked=stayBAllBooked=anyAnnexBooked=anyStayBBooked=false; }  var firstAvail=null;
   var prevStillAvail=false;
   var prevExists=false;   // 이전 선택값이 현재 펜션의 객실 목록에 있는가 (펜션 전환과 구분)
   // 🚫 [2026-11-19-01] 별관은 운영 종료 — 새 예약 목록에서 뺌 (지난 별관 예약을 수정할 때만 그 방을 보여 줌, 통계는 그대로)
@@ -2232,7 +2444,8 @@ function populateRooms(p){
       ||(annexAllBooked&&ANNEX_ROOMS.indexOf(r.val)>=0)
       ||(stayBAllBooked&&STAY_B_ROOMS.indexOf(r.val)>=0)
       ||(anyAnnexBooked&&r.val==='별관-별관 전체')
-      ||(anyStayBBooked&&r.val==='전체대관');
+      ||(anyStayBBooked&&r.val==='전체대관')
+      ||(_pAllBooked&&r.val!==_pAll)||(_pAnyBooked&&r.val===_pAll);
     if(isBooked){
       o.disabled=true;
       o.textContent=r.label+' (예약됨)';
@@ -2288,7 +2501,9 @@ function updateOpts(){
     try{ _keepOpts=getChecked().concat(_paidPremiumCache||[]); }catch(e){ _keepOpts=null; }
   }
 
-  if(p==='A'){
+  if(isPartner(p)){
+    h+=_partnerOptsHTML(p);   // 🏘 새 펜션 : 설정에 적힌 옵션
+  } else if(p==='A'){
     // 바베큐 라디오 그룹 (가스/숯 중 하나 선택) + 쿠폰
     var hasBbq=enabled.indexOf('바베큐-가스')>=0||enabled.indexOf('바베큐-숯')>=0;
     if(hasBbq){
@@ -2851,7 +3066,7 @@ function openThaiView(){
     checkins.forEach(function(b){
       var room = rdisplay(b);
       var thRoom = THAI_ROOMS_A[room] || room;
-      var pension = b.pension === 'A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿';
+      var pension = isPartner(b.pension) ? penMeta(b.pension).name : (b.pension === 'A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿');
       var nights = Math.round((pd(b.checkOut)-pd(b.checkIn))/(1000*60*60*24));
       var opts = (b.options||[]).map(function(o){return THAI_OPTS[o]||o;});
       var paidColor = b.paid ? '#0F6E56' : '#854F0B';
@@ -3084,7 +3299,7 @@ function openNew(ds){
   document.getElementById('btnDel').style.visibility='hidden';
   window._ocrRoomBlank=false; window._optDiscount=0;
   (function(){var ob=document.getElementById('ocrBox');if(ob)ob.style.display='block';if(typeof ocrReset==='function')ocrReset();})();
-  var p=curP==='ALL'?'A':curP;
+  var p=isPensionTab(curP)?curP:((window.__profile&&window.__profile.pension)||'A');   // 🛏 [2-2] 빈방·통계 탭에서 열어도 내 펜션으로
   document.getElementById('mPension').value=p;
   ['mName','mPeople','mPhone','mAmount','mMemo'].forEach(function(id){document.getElementById(id).value=''});
   (function(){var pv=document.getElementById('mMemoThPreview');if(pv){pv.style.display='none';pv.innerHTML='';}})();
@@ -3278,7 +3493,7 @@ function openCheckInModal(id){
   _currentCheckInId = id;
   var rd = rdisplay(b);
   var nights = Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000);
-  var penLabel = b.pension==='A' ? '🏊 스테이 유 풀빌라' : '🌿 스테이 느긋하게';
+  var penLabel = penMeta(b.pension).emoji+' '+penMeta(b.pension).name;
   var modeText = b.checkedIn ? '입실 메모 수정' : '입실완료 처리';
   document.getElementById('checkInModalTitle').textContent = modeText;
   document.getElementById('checkInModalSub').textContent = b.checkedIn ? '입실 시 추가 요청사항을 수정할 수 있어요' : '입실 안내가 끝나면 완료 처리해 주세요';
@@ -3697,7 +3912,9 @@ function renderOnsiteOptsList(b){
   var list = document.getElementById('onsiteOptsList');
   if(!list) return;
   var items = [];
-  if(b.pension === 'A'){
+  if(isPartner(b.pension)){
+    items = (PARTNERS[b.pension].options||[]).map(function(o){ return {key:b.pension+'__'+o.key, label:o.label||o.key, price:o.price||0, unit:o.unit||'개'}; });
+  } else if(b.pension === 'A'){
     items = [
       {key:'바베큐-가스', label:'🔥 바베큐(가스)', price:30000},
       {key:'바베큐-숯',  label:'🔥 바베큐(숯)',  price:50000},
@@ -4309,7 +4526,7 @@ window.onCloudSms = function(cloud){
 function escH(s){ return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 // 줄바꿈까지 <br>로 바꿔주는 메모 전용 이스케이프
 function escM(s){ return escH(s).replace(/\n/g,'<br>'); }
-function pensionName(p){ return p==='A'?'스테이 유 풀빌라':p==='B'?'스테이 느긋하게':'펜션'; }
+function pensionName(p){ return isPensionTab(p) ? penMeta(p).name : '펜션'; }
 function getCreatedDate(b){
   // 1) 저장된 등록일 우선
   var _cm=createdMs(b);
@@ -4798,12 +5015,14 @@ function renderStats(){
 
   // 🏠 매장 분류: 본관(AM) / 별관(AX) / 느긋하게(B)
   function shopOf(b){
+    if(isPartner(b.pension)) return 'P:'+b.pension;
     if(b.pension==='B') return 'B';
     if(b.room && b.room.indexOf('별관')===0) return 'AX';
     return 'AM';
   }
   // 🏨 전체대관 → 객실 수 환산 (느긋하게 5실 / 별관 6실)
   function roomUnits(b){
+    if(isPartner(b.pension)){ var pc=PARTNERS[b.pension]; return (pc.allRoom && b.room===pc.allRoom) ? Math.max(1,(pc.rooms||[]).filter(function(r){return r!==pc.allRoom;}).length) : 1; }
     if(b.room==='전체대관') return 5;        // 스테이 느긋하게 전체대관
     if(b.room==='별관-별관 전체') return 6;   // 유 풀빌라 별관 전체
     return 1;
@@ -4825,8 +5044,22 @@ function renderStats(){
   var aggM=statsAgg(allYear.filter(function(b){return shopOf(b)==='AM'}));  // 본관
   var aggX=statsAgg(allYear.filter(function(b){return shopOf(b)==='AX'}));  // 별관
   var aggB2=statsAgg(allYear.filter(function(b){return shopOf(b)==='B'}));  // 느긋하게
-  var totalUnits=aggM.units+aggX.units+aggB2.units;          // 객실 기준 총 건수
-  var totalRoomNights=aggM.roomNights+aggX.roomNights+aggB2.roomNights;  // 객실박 합계
+  // 🏘 [2-3] 새 펜션 집계
+  var _directView=_isDirectProfile(window.__profile||{role:'master'});
+  var aggPs=partnerIds().map(function(pid){ return {pid:pid, a:statsAgg(allYear.filter(function(b){ return shopOf(b)==='P:'+pid; }))}; });
+  aggPs=aggPs.filter(function(x){ return _directView || (window.__profile && window.__profile.pension===x.pid); });
+  var totalUnits=aggM.units+aggX.units+aggB2.units+aggPs.reduce(function(s,x){return s+x.a.units;},0);          // 객실 기준 총 건수
+  var totalRoomNights=aggM.roomNights+aggX.roomNights+aggB2.roomNights+aggPs.reduce(function(s,x){return s+x.a.roomNights;},0);  // 객실박 합계
+  // 매장별 그래프 : 직영 3개 + 새 펜션 (새 펜션 계정은 자기 펜션만)
+  function _shopDatasets(arr){
+    var out=_directView ? arr : [];
+    aggPs.forEach(function(x){
+      out.push({label:penMeta(x.pid).cal, data:(function(){ var r=[]; for(var m2=0;m2<12;m2++){ var ms2=y+'-'+pad(m2+1)+'-01', me2=y+'-'+pad(m2+1)+'-'+pad(new Date(y,m2+1,0).getDate());
+        r.push(bookings.filter(function(b){ return shopOf(b)==='P:'+x.pid && b.checkIn<=me2 && b.checkOut>ms2; }).reduce(function(s,b){ return s+roomUnits(b); },0)); } return r; })(),
+        backgroundColor:'rgba(224,160,48,0.75)', borderColor:'#B07A10', borderWidth:1, borderRadius:3});
+    });
+    return out;
+  }
 
   var h='';
   // 연도 선택
@@ -4840,7 +5073,7 @@ function renderStats(){
   h+='<div class="stat-card"><div class="sc-lbl">연간 총 매출</div><div class="sc-val" style="color:#185FA5;">'+(totalRev>0?Math.round(totalRev/10000).toLocaleString()+'만원':'0원')+'</div><div class="sc-sub">입금 '+Math.round(paidRev/10000).toLocaleString()+'만 / 미입금 '+Math.round(unpaidRev/10000).toLocaleString()+'만</div></div>';
   h+='<div class="stat-card"><div class="sc-lbl">연간 예약 (객실)</div><div class="sc-val" style="color:#0F6E56;">'+totalUnits+'건</div><div class="sc-sub">'+totalRoomNights+'박'+(totalUnits!==allYear.length?' · 실예약 '+allYear.length+'건':'')+'</div></div>';
   h+='<div class="stat-card"><div class="sc-lbl">이번 달 매출</div><div class="sc-val" style="color:#534AB7;">'+(thisMRev>0?Math.round(thisMRev/10000).toLocaleString()+'만원':'0원')+'</div><div class="sc-sub">'+thisM.length+'건 예약</div></div>';
-  h+='<div class="stat-card"><div class="sc-lbl">매장별 예약(객실)</div><div class="sc-val" style="color:#854F0B;font-size:15px;">'+aggM.units+'<span style="font-size:11px;color:#aaa;font-weight:400;"> / </span>'+aggX.units+'<span style="font-size:11px;color:#aaa;font-weight:400;"> / </span>'+aggB2.units+'</div><div class="sc-sub">본관 / 별관 / 느긋하게</div></div>';
+  h+='<div class="stat-card"><div class="sc-lbl">매장별 예약(객실)</div><div class="sc-val" style="color:#854F0B;font-size:15px;">'+(_directView ? aggM.units+'<span style="font-size:11px;color:#aaa;font-weight:400;"> / </span>'+aggX.units+'<span style="font-size:11px;color:#aaa;font-weight:400;"> / </span>'+aggB2.units : '')+aggPs.map(function(x,i){ return ((_directView||i>0)?'<span style="font-size:11px;color:#aaa;font-weight:400;"> / </span>':'')+x.a.units; }).join('')+'</div><div class="sc-sub">'+[].concat(_directView?['본관','별관','느긋하게']:[], aggPs.map(function(x){ return penMeta(x.pid).cal; })).join(' / ')+'</div></div>';
   h+='</div>';
 
   // 🏠 매장별 비교 (본관 / 별관 / 느긋하게)
@@ -4859,9 +5092,12 @@ function renderStats(){
   }
   h+='<div class="chart-section" style="padding:.85rem 1rem;">';
   h+='<div class="chart-section-title" style="margin-bottom:.7rem;">🏠 매장별 비교</div>';
+  if(_directView){
   h+=shopCard('유 풀빌라 본관','🏠','#0F6E56','#F0FBF6','#5DCAA5',aggM);
   h+=shopCard('유 풀빌라 별관','🏡','#0E7490','#EFFAFB','#7DD3DE',aggX);
   h+=shopCard('스테이 느긋하게','🌙','#534AB7','#F5F4FE','#AFA9EC',aggB2);
+  }
+  aggPs.forEach(function(x){ h+=shopCard(escH(penMeta(x.pid).name),'🏘','#8A5A00','#FFF8EC','#F0C27A',x.a); });   // 🏘 새 펜션
   h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;padding:.6rem .8rem;background:#F7F7F9;border-radius:10px;">'
     +'<span style="font-size:12px;font-weight:700;color:#444;">합계</span>'
     +'<span style="font-size:12px;color:#444;"><b style="color:#185FA5;">'+(totalRev>0?Math.round(totalRev/10000).toLocaleString()+'만원':'0원')+'</b> · 객실 '+totalUnits+'건 · '+totalRoomNights+'박</span>'
@@ -4994,18 +5230,17 @@ function renderStats(){
       type:'bar',
       data:{
         labels:['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'],
-        datasets:[
+        datasets:_shopDatasets([
           {label:'본관',data:function(){var r=[];for(var m=0;m<12;m++){var ms=y+'-'+pad(m+1)+'-01',me=y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate());r.push(bookings.filter(function(b){return shopOf(b)==='AM'&&b.checkIn<=me&&b.checkOut>ms}).reduce(function(s,b){return s+roomUnits(b)},0));}return r;}(),backgroundColor:'rgba(29,158,117,0.7)',borderColor:'#0F6E56',borderWidth:1,borderRadius:3},
           {label:'별관',data:function(){var r=[];for(var m=0;m<12;m++){var ms=y+'-'+pad(m+1)+'-01',me=y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate());r.push(bookings.filter(function(b){return shopOf(b)==='AX'&&b.checkIn<=me&&b.checkOut>ms}).reduce(function(s,b){return s+roomUnits(b)},0));}return r;}(),backgroundColor:'rgba(14,116,144,0.7)',borderColor:'#0E7490',borderWidth:1,borderRadius:3},
           {label:'느긋하게',data:function(){var r=[];for(var m=0;m<12;m++){var ms=y+'-'+pad(m+1)+'-01',me=y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate());r.push(bookings.filter(function(b){return shopOf(b)==='B'&&b.checkIn<=me&&b.checkOut>ms}).reduce(function(s,b){return s+roomUnits(b)},0));}return r;}(),backgroundColor:'rgba(127,119,221,0.7)',borderColor:'#534AB7',borderWidth:1,borderRadius:3}
-        ]
+        ])
       },
       options:{responsive:true,maintainAspectRatio:false,
         plugins:{legend:{display:true,position:'bottom',labels:{font:{size:11},boxWidth:12,padding:10}}},
         scales:{
           y:{ticks:{stepSize:1,font:{size:10},color:'#aaa'},grid:{color:'rgba(0,0,0,0.05)'}},
-          x:{ticks:{font:{size:10},color:'#aaa'},grid:{display:false}},
-          stacked:false
+          x:{ticks:{font:{size:10},color:'#aaa'},grid:{display:false}}
         }
       }
     });
@@ -5193,9 +5428,18 @@ function parseBookingText(raw, todayStr){
   if(idx.length) text=text.slice(idx[idx.length-1]);
   var flat=text.replace(/\s+/g,' ');
   // ── 펜션·객실 ──
+  // 🏘 [2-3] 새 펜션 : 알림에 펜션 이름(또는 짧은 이름)이 있으면 그 펜션 설정의 객실 이름으로 찾음
+  var _pp=null;
+  if(typeof partnerIds==='function') partnerIds().some(function(pid){ var c=PARTNERS[pid]; if([c.name,c.short].filter(Boolean).some(function(n){ return flat.indexOf(n)>=0 || flat.replace(/\s/g,'').indexOf(n.replace(/\s/g,''))>=0; })){ _pp=pid; return true; } return false; });
   // 느긋하게 : 네이버 상품명이 「독채 2층(…)」「스테이4 (…)」처럼 와서 '독채'만 있어도 독채 2층으로 본다
   var bm=flat.match(/스테이\s*([1-4])(?![0-9])/), bDok=/독채/.test(flat);
-  if(/느긋하게/.test(flat)||bDok||bm){
+  if(_pp){
+    r.pension=_pp;
+    var _pc=PARTNERS[_pp], _rooms=(_pc.rooms||[]).slice().sort(function(a,b){ return b.length-a.length; });
+    var _hit=_rooms.filter(function(rm){ return rm!==_pc.allRoom && (flat.indexOf(rm)>=0 || flat.replace(/\s/g,'').indexOf(rm.replace(/\s/g,''))>=0); })[0]
+           || ((_pc.allRoom && flat.indexOf(_pc.allRoom)>=0) ? _pc.allRoom : null);
+    if(_hit){ r.room=_hit; r.roomLabel=_hit; }
+  } else if(/느긋하게/.test(flat)||bDok||bm){
     r.pension='B';
     if(bDok) r.room='스테이 독채 2층'; else if(bm) r.room='스테이 '+bm[1];
     r.roomLabel=r.room;
@@ -5307,7 +5551,10 @@ function parseBookingText(raw, todayStr){
   } else if(/(?:애견|반려견)\s*동반/.test(flat)) r.memo='애견동반';
   // ── 인원 = 채널 기준인원 + 추가인원 ──
   var base=0;
-  if(r.room){ base = A ? (OCR_BASE_PEOPLE[r.channel]||{})[r.room.split('-').pop()]||0 : OCR_BASE_PEOPLE_B[r.room]||0; }
+  if(r.room){
+    if(isPartner(r.pension)){ var _bc=(PARTNERS[r.pension].baseCapacity||{})[r.room]; base = (_bc && typeof _bc==='object') ? (_bc[r.channel]||_bc['기본']||0) : (+_bc||0); }   // 🏘 새 펜션 기준인원
+    else base = A ? (OCR_BASE_PEOPLE[r.channel]||{})[r.room.split('-').pop()]||0 : OCR_BASE_PEOPLE_B[r.room]||0;
+  }
   if(r.channel==='떠나요'){
     var pp=flat.match(/총\s*(\d+)\s*명/);
     if(pp){ r.people=+pp[1]; if(base){ r.extra=Math.max(0,r.people-base); r.extraCount=r.extra*(r.nights||1); } }   // 옵션 칸 = 인원 × 박수
@@ -5322,6 +5569,18 @@ function parseBookingText(raw, todayStr){
   if(r.memo) memoParts.push(r.memo);
   if(r.discount>0) memoParts.push('할인 '+r.discount.toLocaleString()+'원');
   r.memo=memoParts.join(' / ');
+  // 🏘 [2-3] 새 펜션 옵션 : 설정의 옵션 이름이 결제 내역에 있으면 체크 (인원추가는 계산한 추가 인원으로)
+  if(isPartner(r.pension)){
+    var _gen=[], _pc2=PARTNERS[r.pension];
+    (_pc2.options||[]).forEach(function(o){
+      var nk=r.pension+'__'+o.key, lbl=(o.label||o.key);
+      if(/인원/.test(lbl) && o.count){ if(r.extra>0) _gen.push({key:nk,count:r.extraCount||r.extra}); return; }
+      var esc=lbl.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s*');
+      var mm=(optDet||'').match(new RegExp(esc+'[^+]*?\\(\\s*(\\d+)\\s*\\)'));
+      if(mm) _gen.push({key:nk, count:o.count ? (+mm[1]||1) : 1});
+    });
+    r.options=_gen;
+  }
   return r;
 }
 
@@ -5458,7 +5717,7 @@ function _ocrApply(r, rawText){
     var dup=(r.name&&r.checkIn)?bookings.find(function(b){ return b.name===r.name && b.checkIn===r.checkIn; }):null;
     if(dup) warns.unshift('⚠️ '+r.name+'님 '+r.checkIn+' 체크인 예약이 이미 등록돼 있어요 ('+rdisplay(dup)+'). 같은 예약이면 저장하지 마세요.');
     ok.push('예약 경로: '+r.channel);
-    if(r.roomLabel) ok.push('객실: '+(p==='A'?'스테이 유 풀빌라 ':'스테이 느긋하게 ')+r.roomLabel);
+    if(r.roomLabel) ok.push('객실: '+penMeta(p).name+' '+r.roomLabel);
     if(r.checkIn) ok.push('날짜: '+r.checkIn+(r.checkOut?' ~ '+r.checkOut+' ('+r.nights+'박)':''));
     if(r.name) ok.push('이름: '+r.name);
     if(r.phone) ok.push('연락처: '+ph.value);
@@ -5490,7 +5749,7 @@ document.addEventListener('paste',function(e){
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
@@ -5503,7 +5762,10 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+// 💾 [2026-12-02] 기기 저장 켜기 — 다시 열 때 예약 전체를 매번 서버에서 받지 않음 (하루 사용량 초과 방지)
+let db;
+try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch(e){ console.warn('[기기 저장] 사용할 수 없어 기본 방식으로:', e); db = getFirestore(app); }
 // 🔐 펜션별 로그인 — 계정 이메일은 '펜션-역할@stayyou-booking.app' (예 : a-admin, b-view, master). 직원은 펜션과 6자리만 입력
 const LOGIN_DOMAIN = 'stayyou-booking.app';
 const auth = getAuth(app);
@@ -5518,8 +5780,25 @@ window.fbLogin = async function(pension, pin, onlyRole){
   }
   throw lastErr;
 };
-window.fbLogout = function(){ return signOut(auth); };
+// 로그아웃 : 기기에 저장된 예약까지 지우고 처음 화면으로
+window.fbLogout = function(){
+  return signOut(auth).then(function(){
+    return terminate(db).then(function(){ return clearIndexedDbPersistence(db); }).catch(function(e){ console.warn('[기기 저장] 지우기 실패:', e); });
+  }).then(function(){ location.reload(); });
+};
+// 🏘 [2단계] 새 펜션 설정 (이름·객실·옵션 — 손님 정보 아님, 로그인 전에도 읽기 허용)
+onSnapshot(collection(db, 'pensions'), function(snap){
+  var list = snap.docs.map(function(d){ var o=d.data(); o.id=d.id; return o; });
+  if(typeof window.registerPartners==='function') window.registerPartners(list);
+}, function(err){ console.warn('[펜션 설정] 읽기 실패:', err && err.code); });
 var _unsubs = [];
+function _startVacSync(){
+  var from=dk(addD(new Date(),-40));
+  return onSnapshot(query(collection(db,'vacancy'), where('checkOut','>=',from)), function(snap){
+    var ids={}; window.__vacancy=snap.docs.map(function(d){ var o=d.data(); o.id=d.id; ids[d.id]=1; return o; }); window.__vacancyIds=ids;
+    if(curP==='VAC' && typeof renderVac==='function') renderVac();
+  }, function(err){ console.warn('[빈방] 읽기 실패:', err && err.code); });
+}
 function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; }
 onAuthStateChanged(auth, async function(user){
   _stopSync();
@@ -5535,6 +5814,7 @@ onAuthStateChanged(auth, async function(user){
   _unsubs.push(_startBookingSync(prof));
   var direct = (prof.role==='master' || prof.pension==='A' || prof.pension==='B');
   if(direct){ _unsubs.push(_startDayoffSync()); _unsubs.push(_startSmsSync()); }
+  if(prof.role==='admin'){ _unsubs.push(_startVacSync()); }
   if(window.__authReadyResolve) window.__authReadyResolve(prof);
   setTimeout(function(){ if(window.flushFbQueue) window.flushFbQueue(); }, 300);
   // 관리자가 새 버전을 처음 열면 서버의 버전 알림을 올려 다른 기기도 자동 업데이트
@@ -5558,11 +5838,12 @@ function _startBookingSync(prof){
   // ☁️ 아직 서버에 전송되지 못한 로컬 항목은 덮어쓰지 않고 보존 (전송되면 자동으로 사라짐)
   var serverIds = {};
   server.forEach(function(d){ serverIds[d.id] = 1; });
-  var pendingLocal = bookings.filter(function(b){ return b && b._localOnly && !serverIds[b.id]; });
+  var pendingLocal = bookings.filter(function(b){ return b && b._localOnly && !serverIds[b.id] && (prof.role==='master' || b.pension===prof.pension); });
   bookings = server.concat(pendingLocal);
   saveLocal();
   if(typeof migratePremiumBBQSeparation==='function') migratePremiumBBQSeparation();
   if(curP === 'STATS'){ renderStats(); }
+  else if(curP === 'VAC'){ renderVac(); }
   else { render(); if(selDate) renderDayPanel(); }
   // 🍖 이틀 이내 BBQ 주문 건이 있으면 세션 1회 토스트로 환기
   if(!window.__bbqToastShown && typeof getUpcomingBBQReservations==='function'){
@@ -5615,11 +5896,18 @@ function _startDayoffSync(){
 // 전역 Firebase 함수 (예약)
 // 🕐 서버 시각 토큰 — 예약 등록시각을 기기 시계가 아닌 서버 시계로 남기기 위해 사용
 window.fbServerTimestamp = function(){ return serverTimestamp(); };
-window.fbAdd = function(data) { return addDoc(collection(db, 'bookings'), data); };
-window.fbUpdate = function(id, data) { return updateDoc(doc(db, 'bookings', id), data); };
-window.fbDelete = function(id) { return deleteDoc(doc(db, 'bookings', id)); };
+// 🛏 [2-2] 객실·날짜 사본 : 다른 펜션 관리자가 빈방만 볼 수 있게 (펜션·객실·날짜만, 손님 정보 없음)
+function _vacWrite(id, data){
+  var o={}; ['pension','room','checkIn','checkOut'].forEach(function(k){ if(data && data[k]!=null) o[k]=data[k]; });
+  if(!Object.keys(o).length) return;
+  setDoc(doc(db,'vacancy',id), o, {merge:true}).catch(function(e){ console.warn('[빈방 사본] 저장 실패:', e && e.code); });
+}
+function _vacDel(id){ deleteDoc(doc(db,'vacancy',id)).catch(function(e){ console.warn('[빈방 사본] 삭제 실패:', e && e.code); }); }
+window.fbAdd = function(data) { return addDoc(collection(db, 'bookings'), data).then(function(ref){ _vacWrite(ref.id, data); return ref; }); };
+window.fbUpdate = function(id, data) { return updateDoc(doc(db, 'bookings', id), data).then(function(r){ _vacWrite(id, data); return r; }); };
+window.fbDelete = function(id) { return deleteDoc(doc(db, 'bookings', id)).then(function(r){ _vacDel(id); return r; }); };
 // 복원용: 같은 문서 ID로 덮어쓰기(없으면 생성) — 중복 없이 안전하게 복구
-window.fbSet = function(id, data) { return setDoc(doc(db, 'bookings', id), data); };
+window.fbSet = function(id, data) { return setDoc(doc(db, 'bookings', id), data).then(function(r){ _vacWrite(id, data); return r; }); };
 
 // 전역 Firebase 함수 (휴무자)
 window.fbAddDayoff = function(data) { return addDoc(collection(db, 'staffDayoffs'), data); };
@@ -5733,9 +6021,18 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-02-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-02-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-02-03', items:[
+      '🏘 새 펜션(위탁)을 서버 설정으로 추가할 수 있는 구조 — 로그인 버튼·탭·객실·옵션·입실 현장 추가가 펜션 설정대로 (스테이 유·느긋하게는 그대로)',
+      '🛏 관리자 「전체 보기」 — 위 = 날짜별 펜션 요약(빈방 이름), 아래 = 한 달 달력에 펜션별 빈방 수. 다른 펜션은 빈방만(손님 정보 없음), 열람용은 없음',
+      '총괄 「전체 보기」 날짜 칸을 펜션별 한 줄로 간략하게 (펜션을 누르면 자세히)',
+      '통계에 새 펜션 포함(총괄 합계), 새 펜션 계정은 자기 펜션만 · 그래프 경고 없앰',
+      '📷 사진으로 채우기 — 알림에 새 펜션 이름이 있으면 그 펜션 객실·옵션·기준인원으로',
+      '💾 예약을 기기에 저장해 다시 열 때 서버 읽기를 줄임 (로그아웃하면 기기 저장도 지움)',
+      '다른 펜션 미전송 예약 숨김, 로그인 안 된 상태면 기기 예약 사본 지움'
+  ]},
   { v:'2026-12-02-02', items:[
       '🔥 바베큐 칸 정리 — 가스·숯 금액을 이름 아래에 표시, 쿠폰 칸의 「무료」 글자 뺌 (온수풀 쿠폰 칸도)'
   ]},
@@ -6173,7 +6470,7 @@ document.addEventListener('visibilitychange', function(){
    ============================================================ */
 function _tdKeys(){ var n=new Date(); return { t:dk(n), tm:dk(addD(n,1)) }; }
 function _byRoom(a,b){ return (a.pension+rdisplay(a)).localeCompare(b.pension+rdisplay(b),'ko',{numeric:true}); }
-function _inCurP(b){ return curP==='ALL' || curP===b.pension || (curP!=='A' && curP!=='B'); }
+function _inCurP(b){ return curP==='ALL' || curP===b.pension || !isPensionTab(curP); }
 function todayLists(){
   var k=_tdKeys();
   var vis=bookings.filter(_inCurP);
@@ -6217,7 +6514,7 @@ function bookingRowHtml(b,q,ds,extra){
   var nights=Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000);
   var staying=(t>=b.checkIn && t<b.checkOut);
   var h='<div class="res-item" role="button" tabindex="0" onclick="goToBooking(\''+escH(b.id)+'\',\''+ds+'\')">';
-  h+='<div class="res-top"><span class="dp-pension '+(b.pension==='A'?'dp-pa':'dp-pb')+'">'+(b.pension==='A'?'스테이 유':'스테이 느긋')+'</span>';
+  h+='<div class="res-top"><span class="dp-pension '+penMeta(b.pension).cls+'">'+penMeta(b.pension).short+'</span>';
   if(rdisplay(b)) h+='<span class="dp-room">'+_hl(rdisplay(b),q)+'</span>';
   h+='<span class="res-name">'+_hl(b.name,q)+'</span>';
   if(b.checkedIn) h+='<span class="res-badge dp-paid-y">✅ 입실완료</span>';
