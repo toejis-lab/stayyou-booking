@@ -355,8 +355,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div style="background:#fff;border-radius:20px;padding:2rem 2rem 2.2rem;width:320px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,.10);text-align:center;">
     <div style="font-size:40px;margin-bottom:.6rem;">🔐</div>
     <div style="font-size:18px;font-weight:700;color:#1a1a1a;margin-bottom:.3rem;">펜션 예약 관리</div>
-    <div style="font-size:13px;color:#aaa;margin-bottom:1rem;">펜션을 고르고 6자리 비밀번호를 입력해 주세요</div>
-    <div id="loginPensionBtns" style="display:flex;gap:6px;margin-bottom:.8rem;"></div>
+    <div id="loginSub" style="font-size:13px;color:#aaa;margin-bottom:1rem;">펜션을 골라 주세요</div>
+    <div id="loginPensionBtns" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div id="loginPwStep" style="display:none;">
+    <div id="loginPicked" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:.8rem;"></div>
     <input id="pwInput" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" placeholder="비밀번호 6자리"
       style="width:100%;padding:12px 14px;border:1.5px solid #e0e0e0;border-radius:12px;font-size:15px;color:#1a1a1a;outline:none;box-sizing:border-box;text-align:center;letter-spacing:4px;font-family:inherit;"
       onkeydown="if(event.key==='Enter')checkPw()"
@@ -368,6 +370,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     </button>
     <div style="margin-top:1rem;font-size:11px;color:#bbb;line-height:1.5;">
       👁 열람용 비번 · 🛠 관리자 비번 (예약 수정 가능)
+    </div>
     </div>
   </div>
 </div>
@@ -560,29 +563,45 @@ var _loginPension = 'A';
 var LOGIN_CHOICES = [{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'},{id:'MASTER',label:'👑 총괄'}];
 // 🏘 [2단계] 새 펜션(서버 설정) 버튼을 스테이 유·느긋하게 뒤, 총괄 앞에 끼워 넣음
 function _loginChoices(){
-  var list=[{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'}];
+  var list=[{id:'MASTER',label:'👑 총괄'},{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'}];
   if(typeof partnerIds==='function') partnerIds().forEach(function(pid){ var m=penMeta(pid); list.push({id:pid,label:m.emoji+' '+m.name}); });
-  list.push({id:'MASTER',label:'👑 총괄'});
   return list;
 }
+var _loginStep='list';   // 'list' = 펜션 목록 / 'pw' = 비밀번호 입력
 function renderLoginChoices(){
   var box=document.getElementById('loginPensionBtns'); if(!box) return;
-  box.style.flexWrap='wrap';
-  box.innerHTML=_loginChoices().map(function(c){
-    var on=(c.id===_loginPension);
-    return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="flex:1 1 30%;padding:9px 4px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid '+(on?'#378ADD':'#e0e0e0')+';background:'+(on?'#EAF3FC':'#fff')+';color:'+(on?'#185FA5':'#777')+';">'+c.label+'</button>';
+  var step=document.getElementById('loginPwStep'), sub=document.getElementById('loginSub'), picked=document.getElementById('loginPicked');
+  var choices=_loginChoices(), cur=choices.filter(function(c){ return c.id===_loginPension; })[0];
+  if(_loginStep==='pw' && cur){
+    box.style.display='none'; if(step) step.style.display='';
+    if(sub) sub.textContent='6자리 비밀번호를 입력해 주세요';
+    if(picked) picked.innerHTML='<span style="flex:1;padding:10px 12px;border-radius:10px;background:#EAF3FC;border:1.5px solid #378ADD;color:#185FA5;font-size:14px;font-weight:700;text-align:left;">'+cur.label+'</span>'
+      +'<button type="button" onclick="backLoginList()" style="flex-shrink:0;padding:10px 10px;border-radius:10px;border:1px solid #e0e0e0;background:#fff;color:#777;font-size:12px;cursor:pointer;">‹ 다른 펜션</button>';
+    return;
+  }
+  _loginStep='list';
+  box.style.display='flex'; if(step) step.style.display='none';
+  if(sub) sub.textContent='펜션을 골라 주세요';
+  box.innerHTML=choices.map(function(c){
+    var master=(c.id==='MASTER');
+    return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="width:100%;padding:13px 14px;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;text-align:left;border:1.5px solid '+(master?'#E8D7A8':'#e0e0e0')+';background:'+(master?'#FFFBEF':'#fff')+';color:#333;display:flex;justify-content:space-between;align-items:center;">'+c.label+'<span style="color:#bbb;font-weight:400;">›</span></button>';
   }).join('');
 }
 function selectLoginPension(id){
-  _loginPension=id;
-  try{ localStorage.setItem('pension_login_choice', id); }catch(e){}
+  _loginPension=id; _loginStep='pw';
+  var inp=document.getElementById('pwInput'); if(inp){ inp.value=''; inp.style.borderColor='#e0e0e0'; }
+  var er=document.getElementById('pwError'); if(er) er.style.display='none';
   renderLoginChoices();
-  var i=document.getElementById('pwInput'); if(i) i.focus();
+  setTimeout(function(){ var i=document.getElementById('pwInput'); if(i) i.focus(); },50);
+}
+function backLoginList(){
+  _loginStep='list';
+  var inp=document.getElementById('pwInput'); if(inp) inp.value='';
+  var er=document.getElementById('pwError'); if(er) er.style.display='none';
+  renderLoginChoices();
 }
 (function(){
-  try{ var s=localStorage.getItem('pension_login_choice'); if(s) _loginPension=s; /* 새 펜션은 서버 설정을 읽은 뒤 버튼이 생김 */ }catch(e){}
-  renderLoginChoices();
-  setTimeout(function(){ var i=document.getElementById('pwInput'); if(i) i.focus(); },100);
+  renderLoginChoices();   // 처음엔 펜션 목록 (새 펜션은 서버 설정을 읽은 뒤 버튼이 생김)
 })();
 function _pwFail(msg){
   var inp=document.getElementById('pwInput');
@@ -6021,9 +6040,12 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-02-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-02-04'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-02-04', items:[
+      '🔐 로그인 화면 두 단계로 — 처음엔 펜션 목록(총괄 · 스테이 유 · 스테이 느긋하게 · 새 펜션)만, 펜션을 누르면 비밀번호 칸 (「‹ 다른 펜션」으로 돌아가기)'
+  ]},
   { v:'2026-12-02-03', items:[
       '🏘 새 펜션(위탁)을 서버 설정으로 추가할 수 있는 구조 — 로그인 버튼·탭·객실·옵션·입실 현장 추가가 펜션 설정대로 (스테이 유·느긋하게는 그대로)',
       '🛏 관리자 「전체 보기」 — 위 = 날짜별 펜션 요약(빈방 이름), 아래 = 한 달 달력에 펜션별 빈방 수. 다른 펜션은 빈방만(손님 정보 없음), 열람용은 없음',
