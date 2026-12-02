@@ -353,9 +353,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 
 <!-- 비밀번호 화면 -->
 <div id="lockScreen" style="display:flex;position:fixed;inset:0;background:#f5f5f5;z-index:9999;align-items:center;justify-content:center;">
-  <div style="background:#fff;border-radius:20px;padding:2rem 2rem 2.2rem;width:320px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,.10);text-align:center;">
+  <div style="position:relative;background:#fff;border-radius:20px;padding:2rem 2rem 2.2rem;width:320px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,.10);text-align:center;">
+    <button id="loginLangBtn" type="button" onclick="toggleLoginLang()" style="position:absolute;top:12px;right:12px;padding:5px 10px;border:1px solid #e0e0e0;border-radius:16px;background:#fff;font-size:12px;font-weight:600;color:#666;cursor:pointer;">🇹🇭 ภาษาไทย</button>
     <div style="font-size:40px;margin-bottom:.6rem;">🔐</div>
-    <div style="font-size:18px;font-weight:700;color:#1a1a1a;margin-bottom:.3rem;">펜션 예약 관리</div>
+    <div id="loginTitle" style="font-size:18px;font-weight:700;color:#1a1a1a;margin-bottom:.3rem;">펜션 예약 관리</div>
     <div id="loginSub" style="font-size:13px;color:#aaa;margin-bottom:1rem;">펜션을 골라 주세요</div>
     <div id="loginPensionBtns" style="display:flex;flex-direction:column;gap:8px;"></div>
     <div id="loginPwStep" style="display:none;">
@@ -369,7 +370,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       style="margin-top:1rem;width:100%;padding:13px;background:#378ADD;color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;">
       확인
     </button>
-    <div style="margin-top:1rem;font-size:11px;color:#bbb;line-height:1.5;">
+    <div id="loginHint" style="margin-top:1rem;font-size:11px;color:#bbb;line-height:1.5;">
       👁 열람용 비번 · 🛠 관리자 비번 (예약 수정 가능)
     </div>
     </div>
@@ -566,25 +567,42 @@ var _loginPension = 'A';
 var LOGIN_CHOICES = [{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'},{id:'MASTER',label:'👑 총괄'}];
 // 🏘 [2단계] 새 펜션(서버 설정) 버튼을 스테이 유·느긋하게 뒤, 총괄 앞에 끼워 넣음
 function _loginChoices(){
-  var list=[{id:'MASTER',label:'👑 총괄'},{id:'A',label:'🏊 스테이 유'},{id:'B',label:'🌿 스테이 느긋하게'}];
-  if(typeof partnerIds==='function') partnerIds().forEach(function(pid){ var m=penMeta(pid); list.push({id:pid,label:m.emoji+' '+m.name}); });
+  var list=[{id:'MASTER',label:_lt('👑 총괄','👑 ผู้ดูแลระบบ')},{id:'A',label:_lt('🏊 스테이 유','🏊 สเตย์ ยู พูลวิลล่า')},{id:'B',label:_lt('🌿 스테이 느긋하게','🌿 สเตย์ นึกแทเก')}];
+  if(typeof partnerIds==='function') partnerIds().forEach(function(pid){ var m=penMeta(pid), th=(PARTNERS[pid]||{}).nameTh; list.push({id:pid,label:m.emoji+' '+escH(_loginTH && th ? th : m.name)}); });
   return list;
 }
 var _loginStep='list';   // 'list' = 펜션 목록 / 'pw' = 비밀번호 입력
+// 🇹🇭 로그인 화면 언어 (기기가 기억)
+var _loginTH=false; try{ _loginTH=(localStorage.getItem('login_lang')==='th'); }catch(e){}
+function _lt(ko,th){ return _loginTH ? th : ko; }
+function toggleLoginLang(){
+  _loginTH=!_loginTH; try{ localStorage.setItem('login_lang', _loginTH?'th':'ko'); }catch(e){}
+  var er=document.getElementById('pwError'); if(er) er.style.display='none';
+  renderLoginChoices();
+}
+function _applyLoginLang(){
+  var s=function(id,t){ var e=document.getElementById(id); if(e) e.textContent=t; };
+  s('loginLangBtn', _lt('🇹🇭 ภาษาไทย','🇰🇷 한국어'));
+  s('loginTitle', _lt('펜션 예약 관리','ระบบจัดการการจอง'));
+  s('loginHint', _lt('👁 열람용 비번 · 🛠 관리자 비번 (예약 수정 가능)','👁 รหัสสำหรับดู · 🛠 รหัสผู้ดูแล (แก้ไขการจองได้)'));
+  var inp=document.getElementById('pwInput'); if(inp) inp.placeholder=_lt('비밀번호 6자리','รหัสผ่าน 6 หลัก');
+  var b=document.getElementById('pwBtn'); if(b && !b.disabled) b.textContent=_lt('확인','ยืนยัน');
+}
 function renderLoginChoices(){
   var box=document.getElementById('loginPensionBtns'); if(!box) return;
   var step=document.getElementById('loginPwStep'), sub=document.getElementById('loginSub'), picked=document.getElementById('loginPicked');
+  _applyLoginLang();
   var choices=_loginChoices(), cur=choices.filter(function(c){ return c.id===_loginPension; })[0];
   if(_loginStep==='pw' && cur){
     box.style.display='none'; if(step) step.style.display='';
-    if(sub) sub.textContent='6자리 비밀번호를 입력해 주세요';
+    if(sub) sub.textContent=_lt('6자리 비밀번호를 입력해 주세요','กรุณาใส่รหัสผ่าน 6 หลัก');
     if(picked) picked.innerHTML='<span style="flex:1;padding:10px 12px;border-radius:10px;background:#EAF3FC;border:1.5px solid #378ADD;color:#185FA5;font-size:14px;font-weight:700;text-align:left;">'+cur.label+'</span>'
-      +'<button type="button" onclick="backLoginList()" style="flex-shrink:0;padding:10px 10px;border-radius:10px;border:1px solid #e0e0e0;background:#fff;color:#777;font-size:12px;cursor:pointer;">‹ 다른 펜션</button>';
+      +'<button type="button" onclick="backLoginList()" style="flex-shrink:0;padding:10px 10px;border-radius:10px;border:1px solid #e0e0e0;background:#fff;color:#777;font-size:12px;cursor:pointer;">'+_lt('‹ 다른 펜션','‹ ที่พักอื่น')+'</button>';
     return;
   }
   _loginStep='list';
   box.style.display='flex'; if(step) step.style.display='none';
-  if(sub) sub.textContent='펜션을 골라 주세요';
+  if(sub) sub.textContent=_lt('펜션을 골라 주세요','กรุณาเลือกที่พัก');
   box.innerHTML=choices.map(function(c){
     var master=(c.id==='MASTER');
     return '<button type="button" onclick="selectLoginPension(\''+c.id+'\')" style="width:100%;padding:13px 14px;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;text-align:left;border:1.5px solid '+(master?'#E8D7A8':'#e0e0e0')+';background:'+(master?'#FFFBEF':'#fff')+';color:#333;display:flex;justify-content:space-between;align-items:center;">'+c.label+'<span style="color:#bbb;font-weight:400;">›</span></button>';
@@ -614,18 +632,18 @@ function _pwFail(msg){
 }
 function _loginErrMsg(e){
   var c=(e&&e.code)||'';
-  if(c==='auth/too-many-requests') return '여러 번 틀려서 잠시 막혔어요. 몇 분 뒤 다시 해 주세요';
-  if(c==='auth/network-request-failed') return '인터넷 연결을 확인해 주세요';
-  return '비밀번호가 틀렸어요 😅';
+  if(c==='auth/too-many-requests') return _lt('여러 번 틀려서 잠시 막혔어요. 몇 분 뒤 다시 해 주세요','ใส่ผิดหลายครั้ง กรุณารอสักครู่แล้วลองใหม่');
+  if(c==='auth/network-request-failed') return _lt('인터넷 연결을 확인해 주세요','กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต');
+  return _lt('비밀번호가 틀렸어요 😅','รหัสผ่านไม่ถูกต้อง 😅');
 }
 function checkPw(){
   var val=document.getElementById('pwInput').value.trim();
-  if(!/^\d{6}$/.test(val)){ _pwFail('6자리 숫자를 입력해 주세요'); return; }
-  if(typeof window.fbLogin!=='function'){ _pwFail('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
-  var btn=document.getElementById('pwBtn'); if(btn){ btn.disabled=true; btn.textContent='확인 중…'; }
+  if(!/^\d{6}$/.test(val)){ _pwFail(_lt('6자리 숫자를 입력해 주세요','กรุณาใส่ตัวเลข 6 หลัก')); return; }
+  if(typeof window.fbLogin!=='function'){ _pwFail(_lt('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요','กำลังเชื่อมต่อ กรุณาลองใหม่อีกครั้ง')); return; }
+  var btn=document.getElementById('pwBtn'); if(btn){ btn.disabled=true; btn.textContent=_lt('확인 중…','กำลังตรวจสอบ…'); }
   window.fbLogin(_loginPension, val)
     .catch(function(e){ _pwFail(_loginErrMsg(e)); })
-    .then(function(){ if(btn){ btn.disabled=false; btn.textContent='확인'; } });
+    .then(function(){ if(btn){ btn.disabled=false; btn.textContent=_lt('확인','ยืนยัน'); } });
 }
 // 로그인 성공 (서버가 알려 준 펜션·역할로 화면 설정)
 window.onAuthProfile=function(prof){
@@ -5785,12 +5803,12 @@ function _penList(){
   return (window.__pensionsRaw||[]).slice().sort(function(a,b){ return (a.order||99)-(b.order||99); });
 }
 function _penBlank(){
-  return {name:'', short:'', rooms:[{n:'',cap:''}], hasAll:false, allName:'전체대관', allCap:'', opts:[]};
+  return {name:'', nameTh:'', short:'', rooms:[{n:'',cap:''}], hasAll:false, allName:'전체대관', allCap:'', opts:[]};
 }
 function _penFromCfg(c){
   var all=c.allRoom||null, bc=c.baseCapacity||{};
   var capOf=function(r){ var v=bc[r]; if(v && typeof v==='object') v=v['기본']; return (v==null?'':String(v)); };
-  return {name:c.name||'', short:c.short||'', allName:all||'전체대관', hasAll:!!all, allCap:all?capOf(all):'',
+  return {name:c.name||'', nameTh:c.nameTh||'', short:c.short||'', allName:all||'전체대관', hasAll:!!all, allCap:all?capOf(all):'',
     rooms:(c.rooms||[]).filter(function(r){ return r!==all; }).map(function(r){ return {n:r, cap:capOf(r)}; }),
     opts:(c.options||[]).map(function(o){ return {key:o.key, label:o.label||o.key, price:String(o.price||0), count:!!o.count, unit:o.unit||'개'}; })};
 }
@@ -5798,7 +5816,7 @@ function _penFromCfg(c){
 function _penRead(){
   if(!_penForm) return;
   var g=function(id){ var e=document.getElementById(id); return e ? e.value : ''; };
-  _penForm.name=g('penName'); _penForm.short=g('penShort');
+  _penForm.name=g('penName'); _penForm.nameTh=g('penNameTh'); _penForm.short=g('penShort');
   _penForm.rooms.forEach(function(r,i){ r.n=g('penRoomN'+i); r.cap=g('penRoomC'+i); });
   var ha=document.getElementById('penHasAll'); if(ha) _penForm.hasAll=ha.checked;
   _penForm.allName=g('penAllN')||_penForm.allName; _penForm.allCap=g('penAllC');
@@ -5831,7 +5849,7 @@ function renderPen(){
       h+='<div style="'+card+(on?'':'background:#fafafa;')+'">';
       h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><span style="font-size:15px;font-weight:700;color:'+(on?'#333':'#999')+';">'+escH((c.emoji||'🏠')+' '+(c.name||''))+'</span>';
       h+='<span style="font-size:11px;padding:2px 8px;border-radius:8px;'+(on?'background:#E1F5EE;color:#0F6E56;':'background:#eee;color:#888;')+'">'+(on?'사용 중':'사용 중지')+'</span></div>';
-      h+='<div style="font-size:12px;color:#777;line-height:1.7;">짧은 이름 : '+escH(c.short||'-')+'<br>객실 : '+escH(rooms.join(', ')||'-')+(all?' · 전체대관 : '+escH(all):'')+'<br>옵션 : '+escH((c.options||[]).map(function(o){ return (o.label||o.key)+' '+(o.price||0).toLocaleString()+'원'+(o.count?'/'+(o.unit||'개'):''); }).join(', ')||'없음')+'</div>';
+      h+='<div style="font-size:12px;color:#777;line-height:1.7;">짧은 이름 : '+escH(c.short||'-')+(c.nameTh?' · 태국어 : '+escH(c.nameTh):'')+'<br>객실 : '+escH(rooms.join(', ')||'-')+(all?' · 전체대관 : '+escH(all):'')+'<br>옵션 : '+escH((c.options||[]).map(function(o){ return (o.label||o.key)+' '+(o.price||0).toLocaleString()+'원'+(o.count?'/'+(o.unit||'개'):''); }).join(', ')||'없음')+'</div>';
       h+='<div style="display:flex;gap:6px;margin-top:10px;">';
       h+='<button style="'+btn+'" onclick="penStartEdit(\''+c.id+'\')">고치기</button>';
       h+= on ? '<button style="'+btn+'color:#c0392b;border-color:#f0c8c0;" onclick="penSetActive(\''+c.id+'\',false,this)">사용 중지</button>'
@@ -5851,6 +5869,7 @@ function renderPen(){
   h+='<div style="'+card+'">';
   h+='<div style="font-size:16px;font-weight:700;">'+(isNew?'+ 펜션 추가':'펜션 고치기')+'</div>';
   h+='<div style="'+lab+'">펜션 이름</div><input id="penName" style="'+inp+'" placeholder="예) 스테이유 월" value="'+escH(f.name)+'">';
+  h+='<div style="'+lab+'">태국어 이름 <span style="font-weight:400;color:#999;">(로그인 화면 태국어용 · 비우면 한국어 이름)</span></div><input id="penNameTh" style="'+inp+'" placeholder="예) สเตย์ ยู มูน" value="'+escH(f.nameTh)+'">';
   h+='<div style="'+lab+'">짧은 이름 <span style="font-weight:400;color:#999;">(달력 칸에 나오는 이름)</span></div><input id="penShort" style="'+inp+'" maxlength="6" placeholder="예) 월" value="'+escH(f.short)+'">';
   h+='<div style="'+lab+'">객실 <span style="font-weight:400;color:#999;">(이름 · 기준 인원)</span></div>';
   f.rooms.forEach(function(r,i){
@@ -5931,7 +5950,7 @@ function _penBuild(){
     if(o.count){ oo.count=true; oo.unit=t(o.unit)||'개'; }
     opts.push(oo);
   }
-  return {name:name, short:short, rooms:rooms, allRoom:allRoom, baseCapacity:bc, options:opts};
+  return {name:name, nameTh:t(f.nameTh), short:short, rooms:rooms, allRoom:allRoom, baseCapacity:bc, options:opts};
 }
 function penSave(){
   if(_penBusy) return;
@@ -6372,9 +6391,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-02-06'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-02-07'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-02-07', items:[
+      '🇹🇭 로그인 화면 태국어 — 오른쪽 위 「ภาษาไทย」를 누르면 펜션 이름·안내·버튼이 태국어로 (기기가 기억, 로그인 뒤 화면은 그대로)',
+      '⚙ 펜션 관리에 「태국어 이름」 칸 (비우면 한국어 이름)'
+  ]},
   { v:'2026-12-02-06', items:[
       '🔑 비밀번호 바꾸기 (총괄, 펜션 관리 화면) — 펜션·관리자/열람용을 고르고 지금 비밀번호 + 새 비밀번호. 스테이 유·느긋하게 포함. 바꾸면 그 계정으로 들어와 있던 기기는 잠시 뒤 로그아웃'
   ]},
