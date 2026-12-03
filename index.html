@@ -6069,7 +6069,7 @@ function penChangePw(){
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence, createUserWithEmailAndPassword, inMemoryPersistence, updatePassword } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
@@ -6084,7 +6084,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 // 💾 [2026-12-02] 기기 저장 켜기 — 다시 열 때 예약 전체를 매번 서버에서 받지 않음 (하루 사용량 초과 방지)
 let db;
-try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+// [2026-12-03] 기기 저장은 처음 연 창 하나만 (두 번째 창부터는 기기 저장 없이 각자 서버와 직접 연결 — 한 창이 잠들어도 다른 창은 계속 받음)
+try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: false }) }) }); }
 catch(e){ console.warn('[기기 저장] 사용할 수 없어 기본 방식으로:', e); db = getFirestore(app); }
 // 🔐 펜션별 로그인 — 계정 이메일은 '펜션-역할@stayyou-booking.app' (예 : a-admin, b-view, master). 직원은 펜션과 6자리만 입력
 const LOGIN_DOMAIN = 'stayyou-booking.app';
@@ -6164,6 +6165,13 @@ function _startVacSync(){
     if(curP==='VAC' && typeof renderVac==='function') renderVac();
   }, function(err){ console.warn('[빈방] 읽기 실패:', err && err.code); });
 }
+// 예약·휴무·문자 설정·빈방 사본 실시간 받기 시작
+function _startAllSync(prof){
+  _unsubs.push(_startBookingSync(prof));
+  var direct = (prof.role==='master' || prof.pension==='A' || prof.pension==='B');
+  if(direct){ _unsubs.push(_startDayoffSync()); _unsubs.push(_startSmsSync()); }
+  if(prof.role==='admin'){ _unsubs.push(_startVacSync()); }
+}
 function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; }
 onAuthStateChanged(auth, async function(user){
   _stopSync();
@@ -6181,10 +6189,7 @@ onAuthStateChanged(auth, async function(user){
   }
   window.__profile = prof;
   if(typeof window.onAuthProfile==='function') window.onAuthProfile(prof);
-  _unsubs.push(_startBookingSync(prof));
-  var direct = (prof.role==='master' || prof.pension==='A' || prof.pension==='B');
-  if(direct){ _unsubs.push(_startDayoffSync()); _unsubs.push(_startSmsSync()); }
-  if(prof.role==='admin'){ _unsubs.push(_startVacSync()); }
+  _startAllSync(prof);
   if(window.__authReadyResolve) window.__authReadyResolve(prof);
   setTimeout(function(){ if(window.flushFbQueue) window.flushFbQueue(); }, 300);
   // 관리자가 새 버전을 처음 열면 서버의 버전 알림을 올려 다른 기기도 자동 업데이트
@@ -6336,6 +6341,18 @@ window.flushFbQueue = function(){
 // (대기열 전송은 로그인한 뒤에 시작 — onAuthStateChanged 참고)
 // 네트워크가 돌아오거나 앱을 다시 열 때 자동 재시도
 window.addEventListener('online', function(){ if(window.__profile) setTimeout(window.flushFbQueue, 800); });
+// 🔄 [2026-12-03] 오래 가려져 있던 창이 다시 보이면 서버 연결을 새로 (화면은 그대로, 바뀐 예약만 받음)
+var _hiddenAt = 0;
+window.__resync = function(why){
+  if(!window.__profile) return;
+  console.log('[다시 연결]', why||'');
+  _stopSync(); _startAllSync(window.__profile);
+};
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'hidden'){ _hiddenAt = Date.now(); return; }
+  if(_hiddenAt && Date.now() - _hiddenAt > 10*60*1000) window.__resync('창이 '+Math.round((Date.now()-_hiddenAt)/60000)+'분 가려져 있었음');
+  _hiddenAt = 0;
+});
 document.addEventListener('visibilitychange', function(){
   if(document.visibilityState === 'visible' && window.__profile) setTimeout(window.flushFbQueue, 400);
 });
@@ -6391,9 +6408,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-02-07'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-03-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-03-01', items:[
+      '🖥 컴퓨터에서 앱 창을 여러 개 열어 두면 새 예약이 안 들어오던 문제 수정 (창마다 각자 서버와 연결)',
+      '🔄 앱 창이 10분 넘게 가려졌다가 다시 보이면 서버 연결을 새로 해서 바뀐 예약을 받음'
+  ]},
   { v:'2026-12-02-07', items:[
       '🇹🇭 로그인 화면 태국어 — 오른쪽 위 「ภาษาไทย」를 누르면 펜션 이름·안내·버튼이 태국어로 (기기가 기억, 로그인 뒤 화면은 그대로)',
       '⚙ 펜션 관리에 「태국어 이름」 칸 (비우면 한국어 이름)'
