@@ -6164,7 +6164,7 @@ function penChangePw(){
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager, terminate, clearIndexedDbPersistence, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, serverTimestamp, query, where, getDocsFromCache, waitForPendingWrites, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence, createUserWithEmailAndPassword, inMemoryPersistence, updatePassword } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
 const firebaseConfig = {
@@ -6285,6 +6285,7 @@ onAuthStateChanged(auth, async function(user){
   window.__profile = prof;
   if(typeof window.onAuthProfile==='function') window.onAuthProfile(prof);
   _startAllSync(prof);
+  try{ _rescueResend(); _watchPending(); }catch(e){ console.warn('[다시 보내기] 시작 실패:', e); }
   if(window.__authReadyResolve) window.__authReadyResolve(prof);
   setTimeout(function(){ if(window.flushFbQueue) window.flushFbQueue(); }, 300);
   // 관리자가 새 버전을 처음 열면 서버의 버전 알림을 올려 다른 기기도 자동 업데이트
@@ -6378,6 +6379,90 @@ window.fbUpdate = function(id, data) { return updateDoc(doc(db, 'bookings', id),
 window.fbDelete = function(id) { return deleteDoc(doc(db, 'bookings', id)).then(function(r){ _vacDel(id); return r; }); };
 // 복원용: 같은 문서 ID로 덮어쓰기(없으면 생성) — 중복 없이 안전하게 복구
 window.fbSet = function(id, data) { return setDoc(doc(db, 'bookings', id), data).then(function(r){ _vacWrite(id, data); return r; }); };
+
+/* ─────────── 🚑 [2026-12-09] 서버로 못 간 저장 알림 · 다시 보내기 ───────────
+   저장은 화면에 바로 보이지만, 서버가 받았다는 답이 와야 다른 기기에도 보인다.
+   답이 오래 안 오면(밀림·연결 문제) 알려 주고, 이 기기에만 있는 예약을 건져서 다시 보낼 수 있게 한다. */
+var _pendBusy=false, _pendAgain=false, _pendTimer=null;
+function _stuckBanner(show){
+  var el=document.getElementById('stuckBanner');
+  if(!show){ if(el) el.remove(); return; }
+  var online=(navigator.onLine!==false), admin=!!(window.__profile && window.__profile.role!=='view');
+  if(!el){ el=document.createElement('div'); el.id='stuckBanner'; el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9990;background:#C0392B;color:#fff;font-size:13px;line-height:1.5;padding:9px 12px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;box-shadow:0 2px 8px rgba(0,0,0,.2);'; document.body.appendChild(el); }
+  el.innerHTML='<span>⚠ 방금 저장한 내용이 아직 서버에 안 갔어요 (이 기기에만 있음)'+(online?'':' · 인터넷 연결을 확인해 주세요')+'</span>'
+    +((online&&admin)?'<button type="button" onclick="window.fbRescuePending()" style="padding:6px 12px;border:none;border-radius:8px;background:#fff;color:#C0392B;font-size:13px;font-weight:700;cursor:pointer;">다시 보내기</button>':'');
+}
+function _watchPending(){
+  if(!window.__profile) return;
+  if(_pendBusy){ _pendAgain=true; return; }
+  _pendBusy=true; _pendAgain=false;
+  _pendTimer=setTimeout(function(){ _pendTimer=null; if(_pendBusy) _stuckBanner(true); }, window.__stuckMs||45000);
+  var fin=function(ok){
+    if(_pendTimer){ clearTimeout(_pendTimer); _pendTimer=null; }
+    _pendBusy=false; if(ok) _stuckBanner(false);
+    if(_pendAgain) _watchPending();
+  };
+  waitForPendingWrites(db).then(function(){ fin(true); }, function(){ fin(false); });
+}
+['fbAdd','fbUpdate','fbDelete','fbSet','fbAddDayoff','fbUpdateDayoff','fbDeleteDayoff','fbSetDayoff'].forEach(function(n){
+  var f=window[n]; if(typeof f!=='function') return;
+  window[n]=function(){ var r=f.apply(null, arguments); try{ _watchPending(); }catch(e){} return r; };
+});
+// 건질 때 : 서버 시각 칸은 글자로 바꿔 두었다가 다시 보낼 때 되살림
+function _rescuePack(o){
+  var out={}; Object.keys(o).forEach(function(k){ var v=o[k];
+    if(v instanceof Timestamp) out[k]={__ts:[v.seconds, v.nanoseconds]};
+    else out[k]=v;
+  }); return out;
+}
+function _rescueUnpack(o){
+  var out={}; Object.keys(o).forEach(function(k){ var v=o[k];
+    if(v && typeof v==='object' && Array.isArray(v.__ts)) out[k]=new Timestamp(v.__ts[0], v.__ts[1]);
+    else if(k==='createdAtSv' && v==null) out[k]=serverTimestamp();   // 서버가 아직 시각을 못 찍은 새 예약
+    else out[k]=v;
+  }); return out;
+}
+function _rescueLoad(){ try{ return JSON.parse(localStorage.getItem('pension_rescue'))||null; }catch(e){ return null; } }
+function _rescueSave(r){ try{ if(r && (r.bookings.length||r.dayoffs.length)) localStorage.setItem('pension_rescue', JSON.stringify(r)); else localStorage.removeItem('pension_rescue'); }catch(e){} }
+window.fbRescuePending = async function(){
+  var prof=window.__profile; if(!prof || prof.role==='view' || !auth.currentUser) return;
+  try{
+    var src = prof.role==='master' ? collection(db,'bookings') : query(collection(db,'bookings'), where('pension','==',prof.pension));
+    var bs=await getDocsFromCache(src), bk=[], df=[];
+    bs.docs.forEach(function(d){ if(d.metadata.hasPendingWrites) bk.push({id:d.id, data:_rescuePack(d.data())}); });
+    if(prof.role==='master' || prof.pension==='A' || prof.pension==='B'){
+      var ds=await getDocsFromCache(collection(db,'staffDayoffs'));
+      ds.docs.forEach(function(d){ if(d.metadata.hasPendingWrites) df.push({id:d.id, data:_rescuePack(d.data())}); });
+    }
+    if(!confirm('서버에 못 간 저장을 다시 보낼게요.\n\n· 이 기기에만 있는 예약 '+bk.length+'건'+(df.length?', 직원 휴무 '+df.length+'건':'')+'을 건져서 다시 보냅니다.\n· 밀려 있던 나머지 저장은 비웁니다.\n· 서버에 못 간 「삭제」는 다시 해 주셔야 해요.\n\n화면이 한 번 새로고침됩니다. 진행할까요?')) return;
+    // 지난번에 건져 두고 아직 못 보낸 것이 있으면 합침
+    var old=_rescueLoad(), r={at:Date.now(), uid:auth.currentUser.uid, bookings:bk, dayoffs:df};
+    if(old && old.uid===r.uid){
+      var has={}; bk.forEach(function(x){ has[x.id]=1; }); (old.bookings||[]).forEach(function(x){ if(!has[x.id]) r.bookings.push(x); });
+      var has2={}; df.forEach(function(x){ has2[x.id]=1; }); (old.dayoffs||[]).forEach(function(x){ if(!has2[x.id]) r.dayoffs.push(x); });
+    }
+    localStorage.setItem('pension_rescue', JSON.stringify(r));
+    if(_rescueLoad()==null && (r.bookings.length||r.dayoffs.length)){ alert('건진 내용을 기기에 적어 두지 못해 중단했어요. (기기 저장 공간을 확인해 주세요)'); return; }
+    var el=document.getElementById('stuckBanner'); if(el) el.innerHTML='<span>밀린 저장을 비우는 중이에요… 잠시만요</span>';
+    try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.warn('[다시 보내기] 비우기:', e && e.code); }
+    location.reload();
+  }catch(e){ console.error('[다시 보내기] 실패:', e); alert('다시 보내기를 시작하지 못했어요: '+((e&&e.code)||e)); }
+};
+// 새로고침 뒤 : 건져 둔 것을 서버에 다시 보냄 (서버가 받은 것만 목록에서 지움)
+function _rescueResend(){
+  var r=_rescueLoad(); if(!r || !auth.currentUser || r.uid!==auth.currentUser.uid) return;
+  var total=(r.bookings||[]).length+(r.dayoffs||[]).length; if(!total){ _rescueSave(null); return; }
+  var ok=0, bad=0, left=total;
+  var end=function(){ if(--left>0) return; if(typeof toast==='function') toast(bad ? ('⚠ 다시 보내기 : '+ok+'건 성공, '+bad+'건 실패') : ('☁️ 못 갔던 저장 '+ok+'건을 서버에 보냈어요')); };
+  var drop=function(kind,id){ var cur=_rescueLoad(); if(!cur) return; cur[kind]=(cur[kind]||[]).filter(function(x){ return x.id!==id; }); _rescueSave(cur); };
+  (r.bookings||[]).forEach(function(x){
+    var data=_rescueUnpack(x.data);
+    setDoc(doc(db,'bookings',x.id), data).then(function(){ ok++; drop('bookings',x.id); _vacWrite(x.id, data); end(); }, function(e){ bad++; console.warn('[다시 보내기] 예약 실패:', x.id, e && e.code); end(); });
+  });
+  (r.dayoffs||[]).forEach(function(x){
+    setDoc(doc(db,'staffDayoffs',x.id), _rescueUnpack(x.data)).then(function(){ ok++; drop('dayoffs',x.id); end(); }, function(e){ bad++; console.warn('[다시 보내기] 휴무 실패:', x.id, e && e.code); end(); });
+  });
+}
 
 // 전역 Firebase 함수 (휴무자)
 window.fbAddDayoff = function(data) { return addDoc(collection(db, 'staffDayoffs'), data); };
@@ -6503,9 +6588,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-09-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-09-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-09-03', items:[
+      '🚑 저장한 내용이 45초가 지나도 서버에 못 가면 화면 위 빨간 띠로 알림',
+      '🔁 「다시 보내기」 (관리자) — 이 기기에만 있는 예약·휴무를 건져서 밀린 저장을 비우고 서버에 다시 보냄'
+  ]},
   { v:'2026-12-09-02', items:[
       '🛠 문자 기록이 기기들 사이에서 끊임없이 다시 저장되던 문제 수정 (09-01에서 생긴 오류) — 내용이 같으면 올리지 않고, 자동 저장은 10분에 3번까지만'
   ]},
