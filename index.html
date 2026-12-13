@@ -6333,7 +6333,7 @@ function renderPen(){
   h+='<div style="'+lab+'">펜션 이름</div><input id="penName" style="'+inp+'" placeholder="예) 스테이유 월" value="'+escH(f.name)+'">';
   h+='<div style="'+lab+'">태국어 이름 <span style="font-weight:400;color:#999;">(로그인 화면 태국어용 · 비우면 한국어 이름)</span></div><input id="penNameTh" style="'+inp+'" placeholder="예) สเตย์ ยู มูน" value="'+escH(f.nameTh)+'">';
   h+='<div style="'+lab+'">짧은 이름 <span style="font-weight:400;color:#999;">(달력 칸에 나오는 이름)</span></div><input id="penShort" style="'+inp+'" maxlength="6" placeholder="예) 월" value="'+escH(f.short)+'">';
-  if(isNew) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실 · 호수는 임시)</button>';
+  if(isNew || !bookings.some(function(b){ return b.pension===_penEdit; })) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실 · 호수는 임시)</button>';
   h+='<label style="display:flex;align-items:center;gap:8px;'+lab+'cursor:pointer;"><input type="checkbox" id="penAdv" onchange="penToggleAll()" '+(f.adv?'checked':'')+' style="width:18px;height:18px;"> 동(건물)과 객실 유형으로 나누는 펜션이에요</label>';
   h+='<div style="'+lab+'">객실 <span style="font-weight:400;color:#999;">('+(f.adv?'이름 · 동 · 유형 · 기준 인원 — 먼저 채울 동을 위에':'이름 · 기준 인원')+')</span></div>';
   f.rooms.forEach(function(r,i){
@@ -6991,9 +6991,12 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-13-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-13-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-13-02', items:[
+      '🏢 펜션 「고치기」 화면에서도 「스테이유월 구성으로 채우기」 — 예약이 아직 없는 펜션만 (펜션 이름·짧은 이름·비밀번호는 그대로)'
+  ]},
   { v:'2026-12-13-01', items:[
       '🏢 동(건물)·객실 유형이 있는 펜션 지원 (스테이유월) — 펜션 관리에서 객실마다 동·유형을 넣고, 「스테이유월 구성으로 채우기」로 한 번에 입력',
       '🛏 예약 때 유형만 고르면 먼저 채울 동(A동)의 빈 방을 임시로 잡음 — 날짜 칸의 「방 배정」에서 방을 바꾸거나 맞바꾸고 확정',
