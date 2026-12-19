@@ -1745,6 +1745,32 @@ function penWolRename(){
     _penErr('바꾸다가 멈췄어요 (예약 '+n+'건까지 옮김). 버튼을 다시 눌러 주세요. '+_penErrMsg(e));
   });
 }
+/* 📷 [2026-12-20-01] 네이버 상품 이름 → 방 (스테이유월). [상품 이름, 방 이름 뒷부분들, 글자 인식이 조금 틀려도 알아볼 낱말] — 긴 이름부터 */
+var WOL_NAVER=[
+  ['오션 스탠다드 패밀리 한실 온돌룸',['101호 (4인)'],/패밀리|온돌/],
+  ['오션 슈페리어 테라스 스파룸',['204호 (2인·스파)'],/슈페리어/],
+  ['오션 스위트 테라스 스파룸',['201호 (4인·스파)'],/스위트테라스/],
+  ['오션 스위트 스파룸',['202호 (2인·스파)','203호 (2인·스파)'],/스위트/],
+  ['오션 스탠다드',['102호 (2인)'],/스탠다드/]
+];
+// 알림 글자에서 상품을 찾아 {label, rooms:[먼저 채울 동부터]}를 돌려준다. 못 찾으면 null
+function pcOcrCands(c, flat){
+  if(!c) return null;
+  var nos=String(flat||'').replace(/\s/g,''), rooms=c.rooms||[];
+  var ga=pcGroupAlls(c);
+  if(c.allRoom && /전체대관/.test(nos) && ga.length) return {label:c.allRoom, rooms:[c.allRoom]};
+  if(ga.length && /단독대관|한동대관/.test(nos)) return {label:'한 동 단독 대관', rooms:ga};
+  var types=pcTypes(c);
+  if(types.length){   // 펜션 설정에 유형을 넣어 둔 펜션
+    var t=types.slice().sort(function(a,b){ return b.length-a.length; }).filter(function(x){ return nos.indexOf(x.replace(/\s/g,''))>=0; })[0];
+    return t ? {label:t, rooms:pcRoomsOfType(c,t)} : null;
+  }
+  if(rooms.indexOf('A동 '+WOL_ROOMS[0][0])<0) return null;   // 스테이유월 객실 구성일 때만
+  var hit=WOL_NAVER.filter(function(x){ return nos.indexOf(x[0].replace(/\s/g,''))>=0; })[0] || WOL_NAVER.filter(function(x){ return x[2].test(nos); })[0];
+  if(!hit) return null;
+  var out=[]; pcGroups(c).forEach(function(g){ hit[1].forEach(function(s){ var n=g+' '+s; if(rooms.indexOf(n)>=0) out.push(n); }); });
+  return out.length ? {label:hit[0], rooms:out} : null;
+}
 // ⚙ 펜션 추가 화면 : 스테이유월 구성 채우기
 function penFillWol(){
   _penRead();
@@ -5973,7 +5999,7 @@ function parseBookingText(raw, todayStr){
   // ── 펜션·객실 ──
   // 🏘 [2-3] 새 펜션 : 알림에 펜션 이름(또는 짧은 이름)이 있으면 그 펜션 설정의 객실 이름으로 찾음
   var _pp=null;
-  if(typeof partnerIds==='function') partnerIds().some(function(pid){ var c=PARTNERS[pid]; if([c.name,c.short].filter(Boolean).some(function(n){ return flat.indexOf(n)>=0 || flat.replace(/\s/g,'').indexOf(n.replace(/\s/g,''))>=0; })){ _pp=pid; return true; } return false; });
+  if(typeof partnerIds==='function') partnerIds().some(function(pid){ var c=PARTNERS[pid]; if([c.name,(c.short && c.short.length>=3)?c.short:''].filter(Boolean).some(function(n){ return flat.indexOf(n)>=0 || flat.replace(/\s/g,'').indexOf(n.replace(/\s/g,''))>=0; })){ _pp=pid; return true; } return false; });
   // 느긋하게 : 네이버 상품명이 「독채 2층(…)」「스테이4 (…)」처럼 와서 '독채'만 있어도 독채 2층으로 본다
   var bm=flat.match(/스테이\s*([1-4])(?![0-9])/), bDok=/독채/.test(flat);
   if(_pp){
@@ -5985,6 +6011,7 @@ function parseBookingText(raw, todayStr){
     if(_pc.autoAssign && _pc.roomType) pcTypes(_pc).slice().sort(function(a,b){ return b.length-a.length; }).some(function(t){ if(flat.indexOf(t)>=0 || flat.replace(/\s/g,'').indexOf(t.replace(/\s/g,''))>=0){ _tHit=t; return true; } return false; });
     if(_hit){ r.room=_hit; r.roomLabel=_hit; }
     else if(_tHit){ r.room='@type:'+_tHit; r.roomLabel=_tHit; }   // 🏢 유형으로 받는 펜션
+    else { var _oc=pcOcrCands(_pc, flat); if(_oc){ r.room=_oc.rooms[0]; r.roomLabel=_oc.rooms[0]; r.roomCands=_oc.rooms; r.roomProduct=_oc.label; } }   // 📷 상품 이름 → 방
   } else if(/느긋하게/.test(flat)||bDok||bm){
     r.pension='B';
     if(bDok) r.room='스테이 독채 2층'; else if(bm) r.room='스테이 '+bm[1];
@@ -6238,6 +6265,11 @@ function _ocrApply(r, rawText){
     var sel=document.getElementById('mRoom'); sel.value='';
     window._ocrRoomBlank=true;          // 객실을 확인하기 전까지는 자동으로 고르지 않음
     populateRooms(p);
+    if(r.roomCands && r.roomCands.length){
+      var _free=r.roomCands.filter(function(rv){ var x=Array.prototype.find.call(sel.options,function(y){return y.value===rv;}); return x && !x.disabled; })[0];
+      if(_free){ r.room=_free; r.roomLabel=_free; }
+      else if(r.checkIn && r.checkOut) warns.unshift('⚠️ 「'+r.roomProduct+'」 방이 그 날짜에 모두 차 있어요. 겹치는 예약인지 확인해 주세요.');
+    }
     if(r.room){
       var o=Array.prototype.find.call(sel.options,function(x){return x.value===r.room;});
       if(o){
@@ -6263,7 +6295,7 @@ function _ocrApply(r, rawText){
     var dup=(r.name&&r.checkIn)?bookings.find(function(b){ return b.name===r.name && b.checkIn===r.checkIn; }):null;
     if(dup) warns.unshift('⚠️ '+r.name+'님 '+r.checkIn+' 체크인 예약이 이미 등록돼 있어요 ('+rdisplay(dup)+'). 같은 예약이면 저장하지 마세요.');
     ok.push('예약 경로: '+r.channel);
-    if(r.roomLabel) ok.push('객실: '+penMeta(p).name+' '+r.roomLabel);
+    if(r.roomLabel) ok.push('객실: '+penMeta(p).name+' '+r.roomLabel+(r.roomProduct && r.roomProduct!==r.roomLabel?' ← '+r.roomProduct:''));
     if(r.checkIn) ok.push('날짜: '+r.checkIn+(r.checkOut?' ~ '+r.checkOut+' ('+r.nights+'박)':''));
     if(r.name) ok.push('이름: '+r.name);
     if(r.phone) ok.push('연락처: '+ph.value);
@@ -7036,9 +7068,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-19-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-20-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-20-01', items:[
+      '📷 스테이유월 사진으로 채우기 — 네이버 상품 이름(오션 스위트 스파룸 등)을 읽어 그 상품의 방 가운데 A동 빈 방부터 골라 줌',
+      '📷 다른 펜션 알림에 「(월)」「12월」이 있으면 스테이유 월 예약으로 읽던 문제 고침'
+  ]},
   { v:'2026-12-19-01', items:[
       '🏢 스테이유월 객실 이름을 짧게 — A동 101호 (4인), A동 201호 (4인·스파) … 예약 창에서 방을 바로 고름 (유형 이름·임시 배정 없음)',
       '⚙ 펜션 「고치기」 화면에 「새 객실 이름으로 바꾸기」 — 이미 들어간 예약도 같은 인원·같은 종류의 새 방으로 옮김'
