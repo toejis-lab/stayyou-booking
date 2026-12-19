@@ -1575,7 +1575,7 @@ function wolDayHTML(p, ds){
   var h='<div style="margin-top:10px;padding:10px 12px;border:1px solid #F0E2C4;border-radius:12px;background:#FFFCF5;">';
   h+='<div style="font-size:12px;font-weight:700;color:#8A5A00;margin-bottom:6px;">🏢 동 사용 현황</div>';
   h+='<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">'+_wolUsageChips(p,ds);
-  if(on.length) h+='<button type="button" onclick="openAssign(\''+p+'\',\''+ds+'\')" style="margin-left:auto;padding:6px 12px;border-radius:10px;border:1px solid '+(tent?'#E0A030':'#e0e0e0')+';background:'+(tent?'#FFF4E0':'#fff')+';color:'+(tent?'#8A5A00':'#666')+';font-size:12px;font-weight:600;cursor:pointer;">🛏 방 배정'+(tent?' · 임시 '+tent+'건':'')+'</button>';
+  if(on.length && (_wolCfg(p) || tent)) h+='<button type="button" onclick="openAssign(\''+p+'\',\''+ds+'\')" style="margin-left:auto;padding:6px 12px;border-radius:10px;border:1px solid '+(tent?'#E0A030':'#e0e0e0')+';background:'+(tent?'#FFF4E0':'#fff')+';color:'+(tent?'#8A5A00':'#666')+';font-size:12px;font-weight:600;cursor:pointer;">🛏 방 배정'+(tent?' · 임시 '+tent+'건':'')+'</button>';
   h+='</div></div>';
   return h;
 }
@@ -1700,16 +1700,60 @@ function wolRepack(){
   ch.forEach(function(x){ _wolPatch(x.b.id,{room:x.to}); });
   toast(ch.length+'건 옮겼어요'); _asgRefresh();
 }
-// ⚙ 펜션 추가 화면 : 스테이유월 구성 채우기 (호수는 임시 — 실제 호수가 정해지면 저장 전에 고친다)
+/* 🏢 [2026-12-19-01] 스테이유월 실제 객실 — 이름에 인원·스파를 적고, 유형 이름·임시 배정은 안 쓴다 */
+var WOL_ROOMS=[['101호 (4인)',4],['102호 (2인)',2],['201호 (4인·스파)',4],['202호 (2인·스파)',2],['203호 (2인·스파)',2],['204호 (2인·스파)',2]];
+// 예전 임시 이름 → 새 이름 (같은 인원·같은 종류끼리 : 예전 102호(4인 한실)→101호, 예전 204호(4인 스파)→201호 …)
+var WOL_OLD={'101호':'102호 (2인)','102호':'101호 (4인)','201호':'202호 (2인·스파)','202호':'203호 (2인·스파)','203호':'204호 (2인·스파)','204호':'201호 (4인·스파)'};
+function _wolRenameMap(){ var m={}; ['A동','B동'].forEach(function(g){ for(var k in WOL_OLD) m[g+' '+k]=g+' '+WOL_OLD[k]; }); return m; }
+// 이 펜션에 예전 임시 이름이 남아 있는가 (설정 또는 예약)
+function _wolNeedRename(pid){
+  var c=PARTNERS[pid]; if(!c) return false;
+  var m=_wolRenameMap(), rooms=c.rooms||[];
+  if(Object.keys(m).every(function(k){ return rooms.indexOf(k)>=0; })) return true;
+  var hasNew=Object.keys(m).every(function(k){ return rooms.indexOf(m[k])>=0; });
+  return hasNew && bookings.some(function(b){ return b.pension===pid && m[b.room]; });
+}
+var _wolRenBusy=false;
+function penWolRename(){
+  var pid=_penEdit, c=PARTNERS[pid]; if(!c || _wolRenBusy) return;
+  if(typeof window.fbSavePension!=='function' || !window.fbReady){ _penErr('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
+  var m=_wolRenameMap();
+  var list=bookings.filter(function(b){ return b.pension===pid && (m[b.room] || b.tentative); });
+  var lines=list.filter(function(b){ return m[b.room]; }).sort(function(a,b){ return a.checkIn<b.checkIn?-1:a.checkIn>b.checkIn?1:0; })
+    .map(function(b){ return '· '+b.checkIn.slice(5)+' '+b.name+' : '+b.room+' → '+m[b.room]; });
+  if(!confirm('객실 이름을 새 이름으로 바꿀까요?\n(A동 101호 (4인), A동 201호 (4인·스파) …)\n\n'+(lines.length?'예약 '+lines.length+'건도 같은 인원·같은 종류의 새 방으로 옮겨요.\n'+lines.slice(0,25).join('\n')+(lines.length>25?'\n… 외 '+(lines.length-25)+'건':''):'옮길 예약은 없어요.'))) return;
+  var bc={}, rg={}, rooms=[], src=c.baseCapacity||{};
+  ['A동','B동'].forEach(function(g){ WOL_ROOMS.forEach(function(x){ var n=g+' '+x[0]; rooms.push(n); bc[n]=x[1]; rg[n]=g; }); });
+  var halls=(c.rooms||[]).filter(function(r){ return !m[r] && rooms.indexOf(r)<0; });
+  halls.forEach(function(r){ rooms.push(r); bc[r]=pcCap(c,r)||src[r]||1; });
+  var cfg={name:c.name, nameTh:c.nameTh||'', short:c.short, rooms:rooms, allRoom:c.allRoom||null, baseCapacity:bc, options:c.options||[], roomGroup:rg, roomType:{}, groupAll:c.groupAll||{}, autoAssign:false};
+  if(c.capIsMax) cfg.capIsMax=true;
+  _wolRenBusy=true; var btn=document.getElementById('penWolRenBtn'); if(btn){ btn.disabled=true; btn.textContent='바꾸는 중…'; }
+  var n=0;
+  window.fbSavePension(pid, cfg).then(function(){
+    var ch=Promise.resolve();
+    list.forEach(function(b){ ch=ch.then(function(){
+      var patch={tentative:false}; if(m[b.room]) patch.room=m[b.room];
+      return window.fbUpdate(b.id, patch).then(function(){ for(var k in patch) b[k]=patch[k]; n++; });
+    }); });
+    return ch;
+  }).then(function(){
+    _wolRenBusy=false; _penEdit=null; _penForm=null; renderPen(); if(typeof render==='function') render();
+    toast('객실 이름을 바꿨어요'+(n?' · 예약 '+n+'건 옮김':''));
+  }).catch(function(e){
+    _wolRenBusy=false; if(btn){ btn.disabled=false; btn.textContent='🏢 새 객실 이름으로 바꾸기 (다시 누르기)'; }
+    _penErr('바꾸다가 멈췄어요 (예약 '+n+'건까지 옮김). 버튼을 다시 눌러 주세요. '+_penErrMsg(e));
+  });
+}
+// ⚙ 펜션 추가 화면 : 스테이유월 구성 채우기
 function penFillWol(){
   _penRead();
   var rooms=[];
   ['A동','B동'].forEach(function(g){
-    [['101호','오션 디럭스 한실',2],['102호','오션 패밀리 한실',4],['201호','오션 디럭스 스파',2],['202호','오션 디럭스 스파',2],['203호','오션 디럭스 스파',2],['204호','오션 패밀리 스파',4]]
-      .forEach(function(x){ rooms.push({n:g+' '+x[0], cap:String(x[2]), g:g, t:x[1]}); });
+    WOL_ROOMS.forEach(function(x){ rooms.push({n:g+' '+x[0], cap:String(x[1]), g:g, t:''}); });
   });
   _penForm.name=_penForm.name||'스테이유월'; _penForm.short=_penForm.short||'월';
-  _penForm.rooms=rooms; _penForm.adv=true; _penForm.grpAll=true; _penForm.grpAllCap='16'; _penForm.auto=true; _penForm.capMax=true;
+  _penForm.rooms=rooms; _penForm.adv=true; _penForm.grpAll=true; _penForm.grpAllCap='16'; _penForm.auto=false; _penForm.capMax=true;
   _penForm.hasAll=true; _penForm.allName='두 동 전체 대관'; _penForm.allCap='32'; _penForm.opts=[];
   renderPen();
 }
@@ -6333,7 +6377,8 @@ function renderPen(){
   h+='<div style="'+lab+'">펜션 이름</div><input id="penName" style="'+inp+'" placeholder="예) 스테이유 월" value="'+escH(f.name)+'">';
   h+='<div style="'+lab+'">태국어 이름 <span style="font-weight:400;color:#999;">(로그인 화면 태국어용 · 비우면 한국어 이름)</span></div><input id="penNameTh" style="'+inp+'" placeholder="예) สเตย์ ยู มูน" value="'+escH(f.nameTh)+'">';
   h+='<div style="'+lab+'">짧은 이름 <span style="font-weight:400;color:#999;">(달력 칸에 나오는 이름)</span></div><input id="penShort" style="'+inp+'" maxlength="6" placeholder="예) 월" value="'+escH(f.short)+'">';
-  if(isNew || !bookings.some(function(b){ return b.pension===_penEdit; })) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실 · 호수는 임시)</button>';
+  if(!isNew && _wolNeedRename(_penEdit)) h+='<button type="button" id="penWolRenBtn" onclick="penWolRename()" style="width:100%;margin-top:14px;padding:12px;border-radius:10px;border:1px solid #E0A030;background:#FFF4E0;color:#8A5A00;font-size:14px;font-weight:700;cursor:pointer;">🏢 새 객실 이름으로 바꾸기 — A동 101호 (4인) … (예약도 같이 옮김)</button>';
+  else if(isNew || !bookings.some(function(b){ return b.pension===_penEdit; })) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실)</button>';
   h+='<label style="display:flex;align-items:center;gap:8px;'+lab+'cursor:pointer;"><input type="checkbox" id="penAdv" onchange="penToggleAll()" '+(f.adv?'checked':'')+' style="width:18px;height:18px;"> 동(건물)과 객실 유형으로 나누는 펜션이에요</label>';
   h+='<div style="'+lab+'">객실 <span style="font-weight:400;color:#999;">('+(f.adv?'이름 · 동 · 유형 · 기준 인원 — 먼저 채울 동을 위에':'이름 · 기준 인원')+')</span></div>';
   f.rooms.forEach(function(r,i){
@@ -6407,9 +6452,9 @@ function _penBuild(){
     if(f.adv){
       var rg0=t(f.rooms[i].g), rt0=t(f.rooms[i].t);
       if(!rg0) return '「'+rn+'」의 동을 넣어 주세요 (예: A동)';
-      if(!rt0) return '「'+rn+'」의 유형을 넣어 주세요';
+      if(!rt0 && f.auto) return '「'+rn+'」의 유형을 넣어 주세요';
       if(/[,|:@]/.test(rg0+rt0) || (rg0+rt0).indexOf('__')>=0) return '동·유형 이름에 쉼표(,) | : @ 는 쓸 수 없어요';
-      roomGroup[rn]=rg0; roomType[rn]=rt0; if(grpNames.indexOf(rg0)<0) grpNames.push(rg0);
+      roomGroup[rn]=rg0; if(rt0) roomType[rn]=rt0; if(grpNames.indexOf(rg0)<0) grpNames.push(rg0);
     }
   }
   if(!rooms.length) return '객실을 하나 이상 넣어 주세요';
@@ -6991,9 +7036,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-13-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-19-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-19-01', items:[
+      '🏢 스테이유월 객실 이름을 짧게 — A동 101호 (4인), A동 201호 (4인·스파) … 예약 창에서 방을 바로 고름 (유형 이름·임시 배정 없음)',
+      '⚙ 펜션 「고치기」 화면에 「새 객실 이름으로 바꾸기」 — 이미 들어간 예약도 같은 인원·같은 종류의 새 방으로 옮김'
+  ]},
   { v:'2026-12-13-02', items:[
       '🏢 펜션 「고치기」 화면에서도 「스테이유월 구성으로 채우기」 — 예약이 아직 없는 펜션만 (펜션 이름·짧은 이름·비밀번호는 그대로)'
   ]},
