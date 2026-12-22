@@ -717,7 +717,7 @@ function applyRole(){
   if(fab) fab.style.display = isAdmin ? 'flex' : 'none';
   // 문자 탭은 고객 연락처가 노출되므로 관리자 전용 (문자 설정은 지금 직영 공통)
   var tabSms = document.getElementById('tabSMS');
-  var smsOk = isAdmin && _isDirectProfile(prof);
+  var smsOk = isAdmin && (_isDirectProfile(prof) || (!!prof && prof.role==='admin'));
   if(tabSms) tabSms.style.display = smsOk ? '' : 'none';
   if(!smsOk && curP==='SMS' && typeof switchP==='function') switchP(prof.pension||'A');
 }
@@ -1746,27 +1746,36 @@ function penWolRename(){
   });
 }
 /* 📷 [2026-12-20-01] 네이버 상품 이름 → 방 (스테이유월). [상품 이름, 방 이름 뒷부분들, 글자 인식이 조금 틀려도 알아볼 낱말] — 긴 이름부터 */
-var WOL_NAVER=[
-  ['오션 스탠다드 패밀리 한실 온돌룸',['101호 (4인)'],/패밀리|온돌/],
-  ['오션 슈페리어 테라스 스파룸',['204호 (2인·스파)'],/슈페리어/],
-  ['오션 스위트 테라스 스파룸',['201호 (4인·스파)'],/스위트테라스/],
-  ['오션 스위트 스파룸',['202호 (2인·스파)','203호 (2인·스파)'],/스위트/],
-  ['오션 스탠다드',['102호 (2인)'],/스탠다드/]
+var WOL_NAVER=[   // [2026-12-22-01] 네이버 상품 이름이 바뀌어 다시 맞춤
+  ['오션 패밀리 한실',['101호 (4인)']],
+  ['오션 패밀리 스파',['201호 (4인·스파)']],
+  ['오션 디럭스 스파',['202호 (2인·스파)','203호 (2인·스파)']],
+  ['오션 테라스 스파',['204호 (2인·스파)']],
+  ['오션 디럭스',['102호 (2인)']]
 ];
+// 글자 인식이 조금 틀려 이름이 그대로 안 보일 때 : 테라스·스파·4인(패밀리)·한실 낱말로 가려낸다
+function _wolNaverGuess(nos){
+  var four=/4인|패밀리/.test(nos), k=null;
+  if(/테라스/.test(nos)) k='오션 테라스 스파';
+  else if(/스파/.test(nos)) k=four?'오션 패밀리 스파':'오션 디럭스 스파';
+  else if(four || /한실/.test(nos)) k='오션 패밀리 한실';
+  else if(/디럭스/.test(nos)) k='오션 디럭스';
+  return k ? WOL_NAVER.filter(function(x){ return x[0]===k; })[0] : null;
+}
 // 알림 글자에서 상품을 찾아 {label, rooms:[먼저 채울 동부터]}를 돌려준다. 못 찾으면 null
 function pcOcrCands(c, flat){
   if(!c) return null;
   var nos=String(flat||'').replace(/\s/g,''), rooms=c.rooms||[];
   var ga=pcGroupAlls(c);
   if(c.allRoom && /전체대관/.test(nos) && ga.length) return {label:c.allRoom, rooms:[c.allRoom]};
-  if(ga.length && /단독대관|한동대관/.test(nos)) return {label:'한 동 단독 대관', rooms:ga};
+  if(ga.length && /세미나실대관|소규모단체|단독대관|한동대관/.test(nos)) return {label:'한 동 대관', rooms:ga};
   var types=pcTypes(c);
   if(types.length){   // 펜션 설정에 유형을 넣어 둔 펜션
     var t=types.slice().sort(function(a,b){ return b.length-a.length; }).filter(function(x){ return nos.indexOf(x.replace(/\s/g,''))>=0; })[0];
     return t ? {label:t, rooms:pcRoomsOfType(c,t)} : null;
   }
   if(rooms.indexOf('A동 '+WOL_ROOMS[0][0])<0) return null;   // 스테이유월 객실 구성일 때만
-  var hit=WOL_NAVER.filter(function(x){ return nos.indexOf(x[0].replace(/\s/g,''))>=0; })[0] || WOL_NAVER.filter(function(x){ return x[2].test(nos); })[0];
+  var hit=WOL_NAVER.filter(function(x){ return nos.indexOf(x[0].replace(/\s/g,''))>=0; })[0] || _wolNaverGuess(nos);
   if(!hit) return null;
   var out=[]; pcGroups(c).forEach(function(g){ hit[1].forEach(function(s){ var n=g+' '+s; if(rooms.indexOf(n)>=0) out.push(n); }); });
   return out.length ? {label:hit[0], rooms:out} : null;
@@ -4952,6 +4961,7 @@ function _smsPayloadFromMemory(){
 }
 var _smsPushTimer=null;
 function pushSmsToCloud(immediate){
+  if(window.__profile && !_isDirectProfile(window.__profile)) return;
   var prev=0; try{ prev=Number(localStorage.getItem('pension_sms_updatedAt')||0)||0; }catch(e){}
   try{ localStorage.setItem('pension_sms_updatedAt', String(Math.max(Date.now(), prev+1))); }catch(e){}
   function doPush(){
@@ -5108,16 +5118,17 @@ function reviewGuide(b){
   return '';
 }
 function reviewLink(b){
+  if(b && isPartner(b.pension)) return penSmsCfg(b.pension).reviewLink || '(발송 설정에서 리뷰 링크를 입력해 주세요)';
   var v=(b && b.pension==='B') ? smsReview.linkB : smsReview.linkA;
   return v || '(발송 설정에서 리뷰 링크를 입력해 주세요)';
 }
 function applyTpl(tpl,b){
   var nights=Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000);
   var dir=(smsDirections&&smsDirections[b.pension])?smsDirections[b.pension]:'(오시는 길 안내를 발송 설정에 입력해 주세요)';
-  var roomTxt=b.room||'';
+  var roomTxt=isPartner(b.pension)?_penRoomShort(b.room):(b.room||'');
   var optSum=smsOptSummary(b);
   if(optSum) roomTxt += '('+optSum+' 포함)';
-  return (tpl||'')
+  return _penTplFill((tpl||'')
     .replace(/\{고객명\}/g, b.name||'고객')
     .replace(/\{펜션\}/g, pensionName(b.pension))
     .replace(/\{객실\}/g, roomTxt)
@@ -5127,7 +5138,195 @@ function applyTpl(tpl,b){
     .replace(/\{오시는길\}/g, dir)
     .replace(/\{리뷰링크\}/g, reviewLink(b))
     .replace(/\{리뷰안내\}/g, reviewGuide(b))
-    .replace(/\{리워드\}/g, (smsReview.reward||'') + (smsReview.notice ? '\n'+smsReview.notice : ''));
+    .replace(/\{리워드\}/g, (smsReview.reward||'') + (smsReview.notice ? '\n'+smsReview.notice : '')), b);
+}
+/* 📨 [2026-12-22-02] 새 펜션(스테이유월 등) 문자 — 펜션마다 따로 저장 (app_meta/sms_<펜션 id>)
+   직영(스테이 유·느긋하게) 문자 설정·기록(app_meta/sms)과는 따로 논다. 그쪽 저장·동기화 코드는 건드리지 않는다.
+   서버 자료 : cfg = 설정을 글자로 묶은 것 {rules:[{id,enabled,text}], entryPw, roomPw:{객실:비밀번호}, keyNote, reviewLink}
+               sent / skipped = {예약|규칙: 누른 시각}  (0이면 되돌린 것)
+   비밀번호는 코드에 적지 않는다 — 발송 설정 화면에서 넣고 서버(로그인한 그 펜션 관리자·총괄만 읽음)에만 둔다. */
+var penSms={};          // 펜션 id → {cfg, sent, skipped}
+var smsSetPen=null;     // 발송 설정에서 보고 있는 펜션 (null = 스테이 유·느긋하게)
+var _penSmsDraft=null;  // 발송 설정에서 고치는 중인 내용 {pid, cfg}
+var WOL_SMS_TEXT='안녕하세요. 스테이유월 모텔 펜션입니다. 😊\n\n{체크인} 입실하실 객실은 {객실}입니다.\n\n🔑 건물 입구 비밀번호: {입구비번}\n\n{객실비번안내}\n\n🚫 객실 내에서는 취사 및 흡연이 절대 금지되어 있으니 꼭 참고해 주시기 바랍니다.\n\n저희 스테이유월을 찾아주셔서 진심으로 감사드리며, 아름다운 여수 바다와 함께 편안하고 즐거운 휴식 보내시길 바랍니다.\n\n감사합니다. ❤️\n\n📍 주소 : 여수시 돌산읍 평사로 200';
+function _penSmsDefaults(pid){
+  var c=PARTNERS[pid]||{}, wol=(c.rooms||[]).indexOf('A동 '+WOL_ROOMS[0][0])>=0;
+  return { rules:[
+      {id:'arrival', label:'예약 안내 (객실·비밀번호)', when:'예약을 등록한 날', enabled:true, base:'created', offset:0,
+        text: wol ? WOL_SMS_TEXT : '{고객명}님, {펜션} 예약이 정상 접수되었습니다. 감사합니다!\n\n· 일정: {체크인} ~ {체크아웃} ({박수})\n· 객실: {객실}'},
+      {id:'checkin', label:'체크인 전날 안내', when:'입실 하루 전', enabled:false, base:'in', offset:-1,
+        text:'안녕하세요 {고객명}님, {펜션}입니다.\n{체크인} 입실 예약이 내일로 다가왔습니다 :)\n편안한 여행 되세요!'},
+      {id:'thanks', label:'퇴실 후 감사', when:'퇴실 다음 날', enabled:false, base:'out', offset:1,
+        text:'{고객명}님, {펜션} 이용해 주셔서 감사합니다.\n머무시는 동안 편안하셨길 바랍니다. 다음에 또 모시겠습니다 :)'},
+      {id:'review', label:'퇴실 후 리뷰 요청', when:'퇴실하는 날', enabled:false, base:'out', offset:0,
+        text:'{고객명}님, {펜션}입니다.\n머무시는 동안 편안하셨길 바랍니다 :)\n\n괜찮으셨다면 후기 한 줄 남겨주시면 큰 힘이 됩니다.\n{리뷰안내}\n\n▶ 바로 작성하기\n{리뷰링크}'}
+    ], entryPw:'', roomPw:{}, keyNote:'🔑 열쇠는 객실 내부에 있습니다.', reviewLink:'' };
+}
+// 저장된 설정 + 기본값
+function penSmsCfg(pid){
+  var d=_penSmsDefaults(pid), s=penSms[pid], c=null;
+  if(s && s.cfg){ try{ c=JSON.parse(s.cfg); }catch(e){ c=null; } }
+  if(!c || typeof c!=='object') return d;
+  d.rules.forEach(function(r){
+    var x=(Array.isArray(c.rules)?c.rules:[]).filter(function(y){ return y && y.id===r.id; })[0];
+    if(x){ r.enabled=!!x.enabled; if(typeof x.text==='string') r.text=x.text; }
+  });
+  ['entryPw','keyNote','reviewLink'].forEach(function(k){ if(typeof c[k]==='string') d[k]=c[k]; });
+  if(c.roomPw && typeof c.roomPw==='object') d.roomPw=c.roomPw;
+  return d;
+}
+// 그 예약에 쓸 발송 규칙 (새 펜션은 그 펜션 것, 직영은 지금까지의 공통 규칙)
+function _smsRulesFor(b){
+  if(!isPartner(b.pension)) return smsRules;
+  return penSmsCfg(b.pension).rules.map(function(r){ return {id:r.id, label:r.label, enabled:r.enabled, base:r.base, offset:r.offset, templates:[{label:'기본', text:r.text}]}; });
+}
+function _smsBookingOfKey(key){
+  var sep=String(key).lastIndexOf('|'), bid=sep<0?key:key.slice(0,sep);
+  for(var i=0;i<bookings.length;i++){ if((bookings[i].id||(bookings[i].name+'_'+bookings[i].checkIn))===bid) return bookings[i]; }
+  return null;
+}
+// 보냄·제외 표시 읽기
+function _smsMark(kind, key, b){
+  if(b && isPartner(b.pension)){ var s=penSms[b.pension]; return (s && s[kind] && Number(s[kind][key])) || 0; }
+  return (kind==='sent'?smsSent:smsSkipped)[key] || 0;
+}
+// 새 펜션 예약이면 그 펜션 기록에 표시하고 true (직영 예약이면 false → 지금까지의 방식대로)
+function _penSmsMarkIf(key, kind, val){
+  var b=_smsBookingOfKey(key);
+  if(!b || !isPartner(b.pension)){
+    // 예약이 지워진 뒤 되돌리기 : 어느 펜션 기록에 있는지 찾아본다
+    var hit=null; Object.keys(penSms).forEach(function(pid){ var s=penSms[pid]; if(s && s[kind] && (key in s[kind])) hit=pid; });
+    if(!hit) return false;
+    _penSmsSetMark(hit, kind, key, val); return true;
+  }
+  _penSmsSetMark(b.pension, kind, key, val); return true;
+}
+function _penSmsSetMark(pid, kind, key, val){
+  var s=penSms[pid]||(penSms[pid]={cfg:null, sent:{}, skipped:{}});
+  if(!s[kind]) s[kind]={};
+  s[kind][key]=val;
+  if(window.fbReady && typeof window.fbPenSmsMark==='function'){
+    var pr=window.fbPenSmsMark(pid, kind, key, val);
+    if(pr && pr.catch) pr.catch(function(e){ console.warn('[펜션 문자] 표시 저장 실패:', (e&&e.code)||e); toast('⚠️ 문자 기록을 서버에 저장하지 못했어요. 인터넷을 확인해 주세요'); });
+  }
+}
+// 오늘 완료·제외한 새 펜션 문자 (되돌리기 목록용)
+function _penSmsToday(kind){
+  var tk=todayKeySms(), out=[];
+  Object.keys(penSms).forEach(function(pid){
+    var m=(penSms[pid]||{})[kind]||{}, rules=penSmsCfg(pid).rules;
+    Object.keys(m).forEach(function(key){
+      var ts=Number(m[key]); if(!ts) return;
+      var d=new Date(ts); if(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())!==tk) return;
+      var sep=key.lastIndexOf('|'); if(sep<0) return;
+      var b=_smsBookingOfKey(key), rid=key.slice(sep+1), rule=rules.filter(function(r){ return r.id===rid; })[0];
+      out.push({key:key, name:b?(b.name||'(이름없음)'):'(삭제된 예약)', label:rule?rule.label:rid});
+    });
+  });
+  return out;
+}
+// 문자에 넣는 객실 이름 : 「B동 201호 (4인·스파)」 → 「B동 201호」
+function _penRoomShort(room){ return String(room||'').replace(/\s*\([^)]*\)\s*$/,''); }
+// 새 펜션 문구의 {입구비번} {객실비번안내} 채우기
+function _penTplFill(s, b){
+  if(!b || !isPartner(b.pension)) return s;
+  var cfg=penSmsCfg(b.pension), c=PARTNERS[b.pension]||{};
+  var entry=cfg.entryPw || '(발송 설정에서 입구 비밀번호를 넣어 주세요)';
+  var pw=(cfg.roomPw||{})[b.room], hall=(b.room===c.allRoom) || pcIsGroupAll(c,b.room);
+  var line= pw ? '🔑 객실 비밀번호: '+pw : (hall ? '' : (cfg.keyNote||''));
+  return s.replace(/\{입구비번\}/g, function(){ return entry; })
+          .replace(/\{객실비번안내\}/g, function(){ return line; })
+          .replace(/\n{3,}/g, '\n\n');
+}
+// 서버에서 펜션 문자 자료가 올 때
+window.onPenSms=function(pid, data){
+  penSms[pid]={ cfg:(data && typeof data.cfg==='string')?data.cfg:null, sent:(data && data.sent)||{}, skipped:(data && data.skipped)||{} };
+  if(typeof curP!=='undefined' && curP==='SMS' && !smsShowSettings && typeof renderSMS==='function') renderSMS();
+};
+// 발송 설정을 고칠 수 있는 새 펜션 목록 (총괄 : 사용 중인 새 펜션 모두 / 펜션 관리자 : 자기 펜션)
+function _penSmsPids(){
+  var prof=window.__profile; if(!prof) return [];
+  if(prof.role==='master') return partnerIds().filter(function(p){ return PARTNERS[p] && PARTNERS[p].active!==false; });
+  if(prof.role==='admin' && isPartner(prof.pension)) return [prof.pension];
+  return [];
+}
+function smsPickPen(pid){ smsSetPen=pid||null; _penSmsDraft=null; renderSMS(); }
+function _penSmsD(){ return _penSmsDraft ? _penSmsDraft.cfg : null; }
+function penSmsEdit(k, v){ var d=_penSmsD(); if(d) d[k]=v; }
+function penSmsEditRoom(i, v){ var d=_penSmsD(); if(!d) return; var rm=(PARTNERS[_penSmsDraft.pid].rooms||[])[i]; if(!rm) return; v=String(v||'').trim(); if(v) d.roomPw[rm]=v; else delete d.roomPw[rm]; }
+function penSmsEditRule(i, v){ var d=_penSmsD(); if(d && d.rules[i]) d.rules[i].text=v; }
+function penSmsToggleRule(i){ var d=_penSmsD(); if(d && d.rules[i]){ d.rules[i].enabled=!d.rules[i].enabled; renderSMS(); } }
+function penSmsResetText(i){
+  var d=_penSmsD(); if(!d || !d.rules[i]) return;
+  if(!confirm('「'+d.rules[i].label+'」 문구를 처음 문구로 되돌릴까요?')) return;
+  d.rules[i].text=_penSmsDefaults(_penSmsDraft.pid).rules[i].text; renderSMS();
+}
+function penSmsSave(){
+  var d=_penSmsD(); if(!d) return;
+  var pid=_penSmsDraft.pid;
+  if(!window.fbReady || typeof window.fbPenSmsSave!=='function'){ toast('⚠️ 서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
+  var rooms=(PARTNERS[pid].rooms||[]), rp={};
+  rooms.forEach(function(r){ if(d.roomPw[r]) rp[r]=d.roomPw[r]; });   // 지금 있는 객실 것만 남김
+  var cfg=JSON.stringify({ rules:d.rules.map(function(r){ return {id:r.id, enabled:!!r.enabled, text:r.text}; }), entryPw:String(d.entryPw||'').trim(), roomPw:rp, keyNote:String(d.keyNote||'').trim(), reviewLink:String(d.reviewLink||'').trim() });
+  var btn=document.getElementById('penSmsSaveBtn'); if(btn){ btn.disabled=true; btn.textContent='저장 중…'; }
+  window.fbPenSmsSave(pid, cfg).then(function(){
+    var s=penSms[pid]||(penSms[pid]={cfg:null, sent:{}, skipped:{}}); s.cfg=cfg;
+    _penSmsDraft=null; toast('문자 설정을 저장했어요 ✓'); renderSMS();
+  }).catch(function(e){
+    if(btn){ btn.disabled=false; btn.textContent='설정 저장'; }
+    toast('⚠️ 저장하지 못했어요 ('+((e&&e.code)||'오류')+')');
+  });
+}
+function renderPenSmsSettings(pid){
+  var c=PARTNERS[pid]; if(!c) return '';
+  if(!_penSmsDraft || _penSmsDraft.pid!==pid) _penSmsDraft={pid:pid, cfg:penSmsCfg(pid)};
+  var d=_penSmsDraft.cfg, inp='width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit;box-sizing:border-box;';
+  var h='<div class="sms-sec">';
+  h+='<div class="sms-sec-title">🔑 '+escH(c.name)+' 비밀번호 <span style="font-size:10px;font-weight:500;color:#aaa;">(문자에 들어갈 그대로 — 예: 1234*)</span></div>';
+  h+='<div style="font-size:12px;font-weight:700;color:#555;margin-bottom:4px;">건물 입구 비밀번호 <span style="font-weight:400;color:#999;">{입구비번}</span></div>';
+  h+='<input style="'+inp+'" value="'+escH(d.entryPw||'')+'" oninput="penSmsEdit(\'entryPw\',this.value)" placeholder="예: 1234*" autocomplete="off">';
+  h+='<div style="font-size:12px;font-weight:700;color:#555;margin:12px 0 4px;">객실 비밀번호 <span style="font-weight:400;color:#999;">{객실비번안내} — 비워 둔 객실은 아래 열쇠 안내가 나가요</span></div>';
+  (c.rooms||[]).forEach(function(r,i){
+    var hall=(r===c.allRoom)||pcIsGroupAll(c,r);
+    h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;"><span style="flex:0 0 46%;font-size:13px;color:#333;">'+escH(_penRoomShort(r))+'</span>';
+    h+='<input style="'+inp+'flex:1;min-width:0;" value="'+escH((d.roomPw||{})[r]||'')+'" oninput="penSmsEditRoom('+i+',this.value)" placeholder="'+(hall?'비우면 이 줄 없이 보냄':'비우면 열쇠 안내')+'" autocomplete="off"></div>';
+  });
+  h+='<div style="font-size:12px;font-weight:700;color:#555;margin:12px 0 4px;">비밀번호가 없는 객실에 넣을 안내</div>';
+  h+='<input style="'+inp+'" value="'+escH(d.keyNote||'')+'" oninput="penSmsEdit(\'keyNote\',this.value)">';
+  h+='</div>';
+  h+='<div class="sms-sec"><div class="sms-sec-title">⚙ '+escH(c.name)+' 발송 규칙</div>';
+  d.rules.forEach(function(r,i){
+    h+='<div class="sms-rule-box"><div class="sms-rule-head"><span class="sms-rule-name">'+escH(r.label)+' <span style="font-size:11px;font-weight:500;color:#999;">· '+escH(r.when)+'</span></span>';
+    h+='<div style="display:flex;align-items:center;gap:8px;"><button class="sms-ver-del" onclick="penSmsResetText('+i+')">처음 문구로</button><div class="sms-toggle '+(r.enabled?'on':'')+'" onclick="penSmsToggleRule('+i+')"></div></div></div>';
+    if(r.enabled) h+='<textarea class="sms-tpl" style="min-height:'+(i===0?'230':'90')+'px;" oninput="penSmsEditRule('+i+',this.value)">'+escH(r.text)+'</textarea>';
+    else h+='<div style="font-size:12px;color:#aaa;">꺼져 있어요. 켜면 문구를 고칠 수 있어요.</div>';
+    h+='</div>';
+  });
+  h+='<div style="font-size:11px;color:#888;line-height:1.7;margin:4px 0 8px;">문구에 쓸 수 있는 자리 : {고객명} {펜션} {객실} {체크인} {체크아웃} {박수} {입구비번} {객실비번안내} {리뷰링크} {리뷰안내}</div>';
+  if(d.rules.some(function(r){ return r.id==='review' && r.enabled; })){
+    h+='<div style="font-size:12px;font-weight:700;color:#555;margin:8px 0 4px;">리뷰 링크 <span style="font-weight:400;color:#999;">{리뷰링크}</span></div>';
+    h+='<input style="'+inp+'" value="'+escH(d.reviewLink||'')+'" oninput="penSmsEdit(\'reviewLink\',this.value)" placeholder="네이버 리뷰 작성 주소">';
+  }
+  h+='<button class="sms-save-btn" id="penSmsSaveBtn" onclick="penSmsSave()" style="margin-top:10px;">설정 저장</button>';
+  h+='<div style="font-size:11px;color:#aaa;text-align:center;margin-top:8px;">켜고 끄기·문구·비밀번호 모두 「설정 저장」을 눌러야 적용돼요.</div>';
+  h+='</div>';
+  return h;
+}
+// 발송 설정 화면 : 총괄은 위에서 펜션을 고르고, 새 펜션 관리자는 자기 펜션 설정만 본다
+function renderSmsSettings(){
+  var pens=_penSmsPids(), prof=window.__profile;
+  var direct=!prof || prof.role==='master' || prof.pension==='A' || prof.pension==='B';
+  if(!direct){ smsSetPen=pens[0]||null; return smsSetPen ? renderPenSmsSettings(smsSetPen) : ''; }
+  if(smsSetPen && pens.indexOf(smsSetPen)<0) smsSetPen=null;
+  var h='';
+  if(pens.length){
+    var chip=function(on){ return 'padding:7px 13px;border-radius:18px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid '+(on?'#EFA6CC':'#e0e0e0')+';background:'+(on?'#FCE9F3':'#fff')+';color:'+(on?'#A21A66':'#666')+';'; };
+    h+='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">';
+    h+='<button type="button" onclick="smsPickPen(null)" style="'+chip(!smsSetPen)+'">스테이 유 · 느긋하게</button>';
+    pens.forEach(function(p){ h+='<button type="button" onclick="smsPickPen(\''+escH(p)+'\')" style="'+chip(smsSetPen===p)+'">'+escH(PARTNERS[p].name)+'</button>'; });
+    h+='</div>';
+  }
+  return h + (smsSetPen ? renderPenSmsSettings(smsSetPen) : _renderSmsSettingsDirect());
 }
 function smsHref(phone, body){
   var n=(phone||'').replace(/[^0-9]/g,'');
@@ -5150,12 +5349,12 @@ function collectSmsTargets(){
   var due=[], late=[], upcoming=[];
   bookings.forEach(function(b){
     if(!b.checkIn||!b.checkOut) return;
-    smsRules.forEach(function(rule){
+    _smsRulesFor(b).forEach(function(rule){
       if(!rule.enabled) return;
       // 리뷰 요청은 리뷰를 쓸 수 있는 고객에게만 (OTA 선결제 고객 제외)
       if(rule.id==='review' && reviewType(b)==='none') return;
       var key=sentKey(b,rule);
-      if(smsSent[key]||smsSkipped[key]) return;
+      if(_smsMark('sent',key,b)||_smsMark('skipped',key,b)) return;
       var sd=ruleSendDate(b,rule);
       if(!sd) return; // 등록일 미상 등으로 발송일 계산 불가
       if(rule.base==='in'){ if(b.checkIn < tk) return; }       // 이미 입실 지난 건 안내 불필요
@@ -5224,14 +5423,14 @@ function selectSmsVer(ci, vi){
 function escAttr(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 
 function markSent(key, keepOpen){
-  smsSent[key]=Date.now(); delete smsSentUndo[key]; saveSmsSent();
+  if(!_penSmsMarkIf(key,'sent',Date.now())){ smsSent[key]=Date.now(); delete smsSentUndo[key]; saveSmsSent(); }
   if(!keepOpen){ toast('발송 완료 처리했어요 ✓'); }
   setTimeout(function(){ if(curP==='SMS') renderSMS(); }, keepOpen?1500:40);
 }
-function undoSent(key){ delete smsSent[key]; smsSentUndo[key]=Date.now(); saveSmsSent(); renderSMS(); }
-function skipTarget(key){ smsSkipped[key]=Date.now(); delete smsSkippedUndo[key]; saveSmsSkipped(); toast('이 문자는 제외했어요'); renderSMS(); }
-function unskipTarget(key){ delete smsSkipped[key]; smsSkippedUndo[key]=Date.now(); saveSmsSkipped(); renderSMS(); }
-function toggleSmsSettings(){ smsShowSettings=!smsShowSettings; renderSMS(); }
+function undoSent(key){ if(_penSmsMarkIf(key,'sent',0)){ renderSMS(); return; } delete smsSent[key]; smsSentUndo[key]=Date.now(); saveSmsSent(); renderSMS(); }
+function skipTarget(key){ if(_penSmsMarkIf(key,'skipped',Date.now())){ toast('이 문자는 제외했어요'); renderSMS(); return; } smsSkipped[key]=Date.now(); delete smsSkippedUndo[key]; saveSmsSkipped(); toast('이 문자는 제외했어요'); renderSMS(); }
+function unskipTarget(key){ if(_penSmsMarkIf(key,'skipped',0)){ renderSMS(); return; } delete smsSkipped[key]; smsSkippedUndo[key]=Date.now(); saveSmsSkipped(); renderSMS(); }
+function toggleSmsSettings(){ smsShowSettings=!smsShowSettings; _penSmsDraft=null; renderSMS(); }
 
 function renderSMS(){
   loadSmsData();
@@ -5282,7 +5481,7 @@ function renderSMS(){
   h+='</div>';
 
   // 오늘 완료 처리한 문자 (되돌리기)
-  var doneToday=collectSentToday();
+  var doneToday=collectSentToday().concat(_penSmsToday('sent'));
   if(doneToday.length>0){
     h+='<div class="sms-sec">';
     h+='<div class="sms-sec-title">✅ 오늘 완료한 문자 <span class="cnt">'+doneToday.length+'</span></div>';
@@ -5296,7 +5495,7 @@ function renderSMS(){
   }
 
   // 오늘 제외한 문자 (되돌리기)
-  var skipToday=collectSkippedToday();
+  var skipToday=collectSkippedToday().concat(_penSmsToday('skipped'));
   if(skipToday.length>0){
     h+='<div class="sms-sec">';
     h+='<div class="sms-sec-title">🚫 오늘 제외한 문자 <span class="cnt">'+skipToday.length+'</span></div>';
@@ -5342,7 +5541,7 @@ function collectSentToday(){
   return out;
 }
 
-function renderSmsSettings(){
+function _renderSmsSettingsDirect(){
   var h='<div class="sms-sec">';
   h+='<div class="sms-sec-title">⚙ 발송 규칙 설정</div>';
   smsRules.forEach(function(rule,idx){
@@ -6725,6 +6924,7 @@ onSnapshot(collection(db, 'pensions'), function(snap){
   var list = snap.docs.map(function(d){ var o=d.data(); o.id=d.id; return o; });
   window.__pensionsRaw = list;
   if(typeof window.registerPartners==='function') window.registerPartners(list);
+  if(typeof window._penSmsWatch==='function') window._penSmsWatch();
   // 사용 중지된 펜션 계정이 들어와 있으면 내보냄
   var pf=window.__profile;
   if(pf && pf.role!=='master' && pf.pension && pf.pension!=='A' && pf.pension!=='B'){
@@ -6746,8 +6946,13 @@ function _startAllSync(prof){
   var direct = (prof.role==='master' || prof.pension==='A' || prof.pension==='B');
   if(direct){ _unsubs.push(_startDayoffSync()); _unsubs.push(_startSmsSync()); }
   if(prof.role==='admin'){ _unsubs.push(_startVacSync()); }
+  // 📨 새 펜션 문자 : 총괄은 모든 새 펜션, 새 펜션 관리자는 자기 펜션 (열람용 계정은 안 받음)
+  if(prof.role==='master'){
+    window._penSmsWatch=function(){ (window.__pensionsRaw||[]).forEach(function(c){ if(_penSmsSubs[c.id]) return; _penSmsSubs[c.id]=1; _unsubs.push(_startPenSmsSync(c.id)); }); };
+    window._penSmsWatch();
+  } else if(prof.role==='admin' && !direct){ _penSmsSubs[prof.pension]=1; _unsubs.push(_startPenSmsSync(prof.pension)); }
 }
-function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; }
+function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; _penSmsSubs = {}; window._penSmsWatch = null; }
 onAuthStateChanged(auth, async function(user){
   _stopSync();
   if(!user){ window.__profile=null; if(typeof window.onAuthSignedOut==='function') window.onAuthSignedOut(); return; }
@@ -6952,6 +7157,15 @@ window.fbSetDayoff = function(id, data) { return setDoc(doc(db, 'staffDayoffs', 
 
 // 전역 Firebase 함수 (문자 설정·기록)
 window.fbSetSms = function(data){ return setDoc(doc(db, 'app_meta', 'sms'), data); };
+// 📨 새 펜션 문자 설정·기록 (app_meta/sms_<펜션 id>) — 설정은 통째로, 보냄·제외 표시는 그 한 칸만 고친다
+window.fbPenSmsSave = function(pid, cfg){ return setDoc(doc(db, 'app_meta', 'sms_'+pid), {cfg:cfg, updatedAt:Date.now()}, {merge:true}); };
+window.fbPenSmsMark = function(pid, kind, key, val){ var o={updatedAt:Date.now()}; o[kind]={}; o[kind][key]=val; return setDoc(doc(db, 'app_meta', 'sms_'+pid), o, {merge:true}); };
+var _penSmsSubs = {};
+function _startPenSmsSync(pid){
+  return onSnapshot(doc(db, 'app_meta', 'sms_'+pid), function(snap){
+    if(typeof window.onPenSms==='function') window.onPenSms(pid, snap.exists() ? (snap.data() || null) : null);
+  }, function(err){ console.warn('[펜션 문자] 읽기 실패:', pid, err && err.code); });
+}
 
 // ─────────── 문자(SMS) 설정·기록 실시간 동기화 ───────────
 function _startSmsSync(){
@@ -7068,9 +7282,16 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-20-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-22-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-22-02', items:[
+      '📨 스테이유월 안내 문자 — 예약을 등록한 날, 입실 날짜·객실·건물 입구 비밀번호·객실 비밀번호를 넣은 문자를 만들어 줌 (스테이유 월 관리자 계정에도 문자 탭)',
+      '⚙ 문자 발송 설정에서 펜션을 골라 스테이유월 문구·비밀번호를 따로 관리 (스테이 유·느긋하게 설정은 그대로)'
+  ]},
+  { v:'2026-12-22-01', items:[
+      '📷 스테이유월 사진으로 채우기 — 바뀐 네이버 상품 이름(오션 디럭스 · 패밀리 한실 · 디럭스 스파 · 테라스 스파 · 패밀리 스파 · 세미나실 대관)에 맞춤'
+  ]},
   { v:'2026-12-20-01', items:[
       '📷 스테이유월 사진으로 채우기 — 네이버 상품 이름(오션 스위트 스파룸 등)을 읽어 그 상품의 방 가운데 A동 빈 방부터 골라 줌',
       '📷 다른 펜션 알림에 「(월)」「12월」이 있으면 스테이유 월 예약으로 읽던 문제 고침'
