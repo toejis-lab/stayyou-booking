@@ -1399,7 +1399,15 @@ function pcGroupAlls(c){
   var g=(c&&c.groupAll)||{}, rg=(c&&c.roomGroup)||{}, order=[];
   ((c&&c.rooms)||[]).forEach(function(r){ var k=rg[r]; if(k && order.indexOf(k)<0) order.push(k); });
   Object.keys(g).forEach(function(k){ if(order.indexOf(k)<0) order.push(k); });
-  return order.filter(function(k){ return g[k]; }).map(function(k){ return g[k]; });
+  var out=order.filter(function(k){ return g[k]; }).map(function(k){ return g[k]; });
+  var cb=(c&&c.combos)||{};   // 🏘 [2026-12-24-03] 여러 동을 묶은 대관도 대관 객실
+  ((c&&c.rooms)||[]).forEach(function(r){ if(cb[r] && out.indexOf(r)<0) out.push(r); });
+  return out;
+}
+// 그 대관 객실이 막는 동들 (동 대관 = 한 동, 묶음 대관 = 여러 동). 대관이 아니면 null
+function pcAllGroups(c,room){
+  var k=pcGroupOfAll(c,room); if(k) return [k];
+  var v=((c&&c.combos)||{})[room]; return (Array.isArray(v) && v.length) ? v : null;
 }
 function pcIsGroupAll(c,room){ return pcGroupAlls(c).indexOf(room)>=0; }
 function pcGroupOfAll(c,room){ var g=(c&&c.groupAll)||{}; for(var k in g){ if(g[k]===room) return k; } return null; }
@@ -1418,7 +1426,7 @@ function pcRoomsOfType(c,t){
 function pcUnits(c,room){
   if(!c) return 1;
   if(c.allRoom && room===c.allRoom) return Math.max(1,pcRealRooms(c).length);
-  var g=pcGroupOfAll(c,room); if(g) return Math.max(1,pcGroupRooms(c,g).length);
+  var gs=pcAllGroups(c,room); if(gs) return Math.max(1, gs.reduce(function(n,g){ return n+pcGroupRooms(c,g).length; },0));
   return 1;
 }
 function pcCap(c,room){ var v=((c&&c.baseCapacity)||{})[room]; if(v && typeof v==='object') v=v['기본']; return +v||0; }
@@ -1427,9 +1435,10 @@ function pcCollide(c,r1,r2){
   if(r1===r2) return true;
   if(!c) return false;
   var a=c.allRoom; if(a && (r1===a || r2===a)) return true;
-  var g1=pcGroupOfAll(c,r1), g2=pcGroupOfAll(c,r2), rg=c.roomGroup||{};
-  if(g1 && !g2) return rg[r2]===g1;
-  if(g2 && !g1) return rg[r1]===g2;
+  var g1=pcAllGroups(c,r1), g2=pcAllGroups(c,r2), rg=c.roomGroup||{};
+  if(g1 && g2) return g1.some(function(g){ return g2.indexOf(g)>=0; });   // 대관끼리 : 같은 동이 들어 있으면 겹침
+  if(g1) return g1.indexOf(rg[r2])>=0;
+  if(g2) return g2.indexOf(rg[r1])>=0;
   return false;
 }
 function _pcOcc(p, excludeId){ return bookings.filter(function(b){ return b.pension===p && b.room && !(excludeId && b.id===excludeId); }); }
@@ -1766,6 +1775,20 @@ function _wolNaverGuess(nos){
 function pcOcrCands(c, flat){
   if(!c) return null;
   var nos=String(flat||'').replace(/\s/g,''), rooms=c.rooms||[];
+  if(rooms.indexOf('C동 301호')>=0 && rooms.indexOf('A동 103호')>=0){   // 🏡 스테이 유 더 쉼 구성 — 상품 이름 : 「A101호 시그니쳐…」「B 201호 오션 스위트…」「C201호 프리미엄…」, 단체는 15인·30인·45인
+    var _pk=function(n){ return rooms.indexOf(n)>=0 ? {label:n, rooms:[n]} : null; };
+    if(c.allRoom && /A\+B\+C|45인/.test(nos)) return {label:c.allRoom, rooms:[c.allRoom]};
+    if(/B\+C|30인/.test(nos)) return _pk('B·C동 대관');
+    if(/15인/.test(nos)) return _pk('C동 대관');
+    if(/단체|대관/.test(nos)) return null;
+    var _sm=nos.match(/([ABC8])동?([123]0[1-3])호/), _num=_sm?_sm[2]:((nos.match(/([123]0[1-3])호/)||[])[1]);
+    if(!_num) return null;
+    var _sg=_sm?(_sm[1]==='8'?'B':_sm[1]):null;
+    if(!_sg || rooms.indexOf(_sg+'동 '+_num+'호')<0) _sg = _num.charAt(0)==='1' ? 'A' : (_num==='202' ? 'B' : (/프리미엄|45평/.test(nos) ? 'C' : (/스위트|패밀리|24평/.test(nos) ? 'B' : null)));
+    if(_sg) return _pk(_sg+'동 '+_num+'호');
+    var _amb=['B동 '+_num+'호','C동 '+_num+'호'].filter(function(n){ return rooms.indexOf(n)>=0; });
+    return _amb.length ? {label:_num+'호 (동을 못 읽음 — 확인 필요)', rooms:_amb} : null;
+  }
   var ga=pcGroupAlls(c);
   if(c.allRoom && /전체대관/.test(nos) && ga.length) return {label:c.allRoom, rooms:[c.allRoom]};
   if(ga.length && /세미나실대관|소규모단체|단독대관|한동대관/.test(nos)) return {label:'한 동 대관', rooms:ga};
@@ -5147,7 +5170,7 @@ function reviewLink(b){
 }
 function applyTpl(tpl,b){
   var nights=Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000);
-  var dir=(smsDirections&&smsDirections[b.pension])?smsDirections[b.pension]:'(오시는 길 안내를 발송 설정에 입력해 주세요)';
+  var dir=isPartner(b.pension) ? (penSmsCfg(b.pension).directions || '(발송 설정에서 오시는 길 안내를 입력해 주세요)') : ((smsDirections&&smsDirections[b.pension])?smsDirections[b.pension]:'(오시는 길 안내를 발송 설정에 입력해 주세요)');
   var roomTxt=isPartner(b.pension)?_penRoomShort(b.room):(b.room||'');
   var optSum=smsOptSummary(b);
   if(optSum) roomTxt += '('+optSum+' 포함)';
@@ -5175,15 +5198,15 @@ var WOL_SMS_TEXT='안녕하세요. 스테이유월 모텔 펜션입니다. 😊\
 function _penSmsDefaults(pid){
   var c=PARTNERS[pid]||{}, wol=(c.rooms||[]).indexOf('A동 '+WOL_ROOMS[0][0])>=0;
   return { rules:[
-      {id:'arrival', label:'예약 안내 (객실·비밀번호)', when:'예약을 등록한 날', enabled:true, base:'created', offset:0,
-        text: wol ? WOL_SMS_TEXT : '{고객명}님, {펜션} 예약이 정상 접수되었습니다. 감사합니다!\n\n· 일정: {체크인} ~ {체크아웃} ({박수})\n· 객실: {객실}'},
+      {id:'arrival', label: wol ? '예약 안내 (객실·비밀번호)' : '예약 안내·오시는 길', when:'예약을 등록한 날', enabled:true, base:'created', offset:0,
+        text: wol ? WOL_SMS_TEXT : '안녕하세요.\n{고객명}님, {펜션} 예약 내용 안내 문자드립니다.\n\n■ 예약 내역\n· 일정: {체크인} ~ {체크아웃} ({박수})\n· 객실: {객실}\n\n■ 오시는 길\n{오시는길}\n\n감사합니다.'},
       {id:'checkin', label:'체크인 전날 안내', when:'입실 하루 전', enabled:false, base:'in', offset:-1,
         text:'안녕하세요 {고객명}님, {펜션}입니다.\n{체크인} 입실 예약이 내일로 다가왔습니다 :)\n편안한 여행 되세요!'},
-      {id:'thanks', label:'퇴실 후 감사', when:'퇴실 다음 날', enabled:false, base:'out', offset:1,
+      {id:'thanks', label:'퇴실 후 감사', when:'퇴실 다음 날', enabled:!wol, base:'out', offset:1,
         text:'{고객명}님, {펜션} 이용해 주셔서 감사합니다.\n머무시는 동안 편안하셨길 바랍니다. 다음에 또 모시겠습니다 :)'},
       {id:'review', label:'퇴실 후 리뷰 요청', when:'퇴실하는 날', enabled:false, base:'out', offset:0,
         text:'{고객명}님, {펜션}입니다.\n머무시는 동안 편안하셨길 바랍니다 :)\n\n괜찮으셨다면 후기 한 줄 남겨주시면 큰 힘이 됩니다.\n{리뷰안내}\n\n▶ 바로 작성하기\n{리뷰링크}'}
-    ], entryPw:'', roomPw:{}, keyNote:'🔑 열쇠는 객실 내부에 있습니다.', reviewLink:'' };
+    ], entryPw:'', roomPw:{}, keyNote:'🔑 열쇠는 객실 내부에 있습니다.', reviewLink:'', directions:'' };
 }
 // 저장된 설정 + 기본값
 function penSmsCfg(pid){
@@ -5194,7 +5217,7 @@ function penSmsCfg(pid){
     var x=(Array.isArray(c.rules)?c.rules:[]).filter(function(y){ return y && y.id===r.id; })[0];
     if(x){ r.enabled=!!x.enabled; if(typeof x.text==='string') r.text=x.text; }
   });
-  ['entryPw','keyNote','reviewLink'].forEach(function(k){ if(typeof c[k]==='string') d[k]=c[k]; });
+  ['entryPw','keyNote','reviewLink','directions'].forEach(function(k){ if(typeof c[k]==='string') d[k]=c[k]; });
   if(c.roomPw && typeof c.roomPw==='object') d.roomPw=c.roomPw;
   return d;
 }
@@ -5290,7 +5313,7 @@ function penSmsSave(){
   if(!window.fbReady || typeof window.fbPenSmsSave!=='function'){ toast('⚠️ 서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
   var rooms=(PARTNERS[pid].rooms||[]), rp={};
   rooms.forEach(function(r){ if(d.roomPw[r]) rp[r]=d.roomPw[r]; });   // 지금 있는 객실 것만 남김
-  var cfg=JSON.stringify({ rules:d.rules.map(function(r){ return {id:r.id, enabled:!!r.enabled, text:r.text}; }), entryPw:String(d.entryPw||'').trim(), roomPw:rp, keyNote:String(d.keyNote||'').trim(), reviewLink:String(d.reviewLink||'').trim() });
+  var cfg=JSON.stringify({ rules:d.rules.map(function(r){ return {id:r.id, enabled:!!r.enabled, text:r.text}; }), entryPw:String(d.entryPw||'').trim(), roomPw:rp, keyNote:String(d.keyNote||'').trim(), reviewLink:String(d.reviewLink||'').trim(), directions:String(d.directions||'').trim() });
   var btn=document.getElementById('penSmsSaveBtn'); if(btn){ btn.disabled=true; btn.textContent='저장 중…'; }
   window.fbPenSmsSave(pid, cfg).then(function(){
     var s=penSms[pid]||(penSms[pid]={cfg:null, sent:{}, skipped:{}}); s.cfg=cfg;
@@ -5304,7 +5327,8 @@ function renderPenSmsSettings(pid){
   var c=PARTNERS[pid]; if(!c) return '';
   if(!_penSmsDraft || _penSmsDraft.pid!==pid) _penSmsDraft={pid:pid, cfg:penSmsCfg(pid)};
   var d=_penSmsDraft.cfg, inp='width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit;box-sizing:border-box;';
-  var h='<div class="sms-sec">';
+  var usesPw=d.rules.some(function(r){ return /\{입구비번\}|\{객실비번안내\}/.test(r.text||''); });   // 문구에 비밀번호 자리가 있을 때만 비밀번호 칸을 보임
+  var h='<div class="sms-sec"'+(usesPw?'':' style="display:none;"')+'>';
   h+='<div class="sms-sec-title">🔑 '+escH(c.name)+' 비밀번호 <span style="font-size:10px;font-weight:500;color:#aaa;">(문자에 들어갈 그대로 — 예: 1234*)</span></div>';
   h+='<div style="font-size:12px;font-weight:700;color:#555;margin-bottom:4px;">건물 입구 비밀번호 <span style="font-weight:400;color:#999;">{입구비번}</span></div>';
   h+='<input style="'+inp+'" value="'+escH(d.entryPw||'')+'" oninput="penSmsEdit(\'entryPw\',this.value)" placeholder="예: 1234*" autocomplete="off">';
@@ -5325,7 +5349,9 @@ function renderPenSmsSettings(pid){
     else h+='<div style="font-size:12px;color:#aaa;">꺼져 있어요. 켜면 문구를 고칠 수 있어요.</div>';
     h+='</div>';
   });
-  h+='<div style="font-size:11px;color:#888;line-height:1.7;margin:4px 0 8px;">문구에 쓸 수 있는 자리 : {고객명} {펜션} {객실} {체크인} {체크아웃} {박수} {입구비번} {객실비번안내} {리뷰링크} {리뷰안내}</div>';
+  h+='<div style="font-size:12px;font-weight:700;color:#555;margin:8px 0 4px;">📍 오시는 길 안내 <span style="font-weight:400;color:#999;">{오시는길} 자리에 들어가요</span></div>';
+  h+='<textarea class="sms-tpl" style="min-height:70px;" oninput="penSmsEdit(\'directions\',this.value)" placeholder="주소 / 네이버지도 검색 이름 / 주차 안내 등을 적어 주세요">'+escH(d.directions||'')+'</textarea>';
+  h+='<div style="font-size:11px;color:#888;line-height:1.7;margin:4px 0 8px;">문구에 쓸 수 있는 자리 : {고객명} {펜션} {객실} {체크인} {체크아웃} {박수} {오시는길} {입구비번} {객실비번안내} {리뷰링크} {리뷰안내}</div>';
   if(d.rules.some(function(r){ return r.id==='review' && r.enabled; })){
     h+='<div style="font-size:12px;font-weight:700;color:#555;margin:8px 0 4px;">리뷰 링크 <span style="font-weight:400;color:#999;">{리뷰링크}</span></div>';
     h+='<input style="'+inp+'" value="'+escH(d.reviewLink||'')+'" oninput="penSmsEdit(\'reviewLink\',this.value)" placeholder="네이버 리뷰 작성 주소">';
@@ -6385,7 +6411,7 @@ function parseBookingText(raw, todayStr){
     (_pc2.options||[]).forEach(function(o){
       var nk=r.pension+'__'+o.key, lbl=(o.label||o.key);
       if(/인원/.test(lbl) && o.count){ if(r.extra>0) _gen.push({key:nk,count:r.extraCount||r.extra}); return; }
-      var esc=lbl.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s*');
+      var esc=lbl.replace(/\s+/g,'').split('').map(function(ch){ return ch.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'); }).join('\\s*');
       var mm=(optDet||'').match(new RegExp(esc+'[^+]*?\\(\\s*(\\d+)\\s*\\)'));
       if(mm) _gen.push({key:nk, count:o.count ? (+mm[1]||1) : 1});
     });
@@ -6573,16 +6599,17 @@ function _penList(){
   return (window.__pensionsRaw||[]).slice().sort(function(a,b){ return (a.order||99)-(b.order||99); });
 }
 function _penBlank(){
-  return {name:'', nameTh:'', short:'', rooms:[{n:'',cap:'',g:'',t:''}], hasAll:false, allName:'전체대관', allCap:'', opts:[], adv:false, grpAll:false, grpAllCap:'', auto:false, capMax:false};
+  return {name:'', nameTh:'', short:'', rooms:[{n:'',cap:'',g:'',t:''}], hasAll:false, allName:'전체대관', allCap:'', opts:[], adv:false, grpAll:false, grpAllCap:'', auto:false, capMax:false, combos:[]};
 }
 function _penFromCfg(c){
   var all=c.allRoom||null, bc=c.baseCapacity||{};
   var capOf=function(r){ var v=bc[r]; if(v && typeof v==='object') v=v['기본']; return (v==null?'':String(v)); };
-  var _ga=pcGroupAlls(c), _rg=c.roomGroup||{}, _rt=c.roomType||{};
+  var _cb=c.combos||{}, _ga=pcGroupAlls(c).filter(function(r){ return !_cb[r]; }), _rg=c.roomGroup||{}, _rt=c.roomType||{};
   return {name:c.name||'', nameTh:c.nameTh||'', short:c.short||'', allName:all||'전체대관', hasAll:!!all, allCap:all?capOf(all):'',
     adv:!!(c.roomGroup||c.roomType), grpAll:_ga.length>0, grpAllCap:_ga.length?capOf(_ga[0]):'', auto:!!c.autoAssign, capMax:!!c.capIsMax,
     rooms:pcRealRooms(c).map(function(r){ return {n:r, cap:capOf(r), g:_rg[r]||'', t:_rt[r]||''}; }),
-    opts:(c.options||[]).map(function(o){ return {key:o.key, label:o.label||o.key, price:String(o.price||0), count:!!o.count, unit:o.unit||'개'}; })};
+    opts:(c.options||[]).map(function(o){ return {key:o.key, label:o.label||o.key, price:String(o.price||0), count:!!o.count, unit:o.unit||'개'}; }),
+    combos:(c.rooms||[]).filter(function(r){ return _cb[r]; }).map(function(r){ return {n:r, cap:capOf(r), gs:(_cb[r]||[]).slice()}; })};
 }
 // 입력칸 → _penForm (줄 추가·삭제 전에 지금 입력한 것을 먼저 담아 둠)
 function _penRead(){
@@ -6605,6 +6632,19 @@ function penDelRoom(i){ _penRead(); _penForm.rooms.splice(i,1); if(!_penForm.roo
 function penAddOpt(){ _penRead(); _penForm.opts.push({key:'',label:'',price:'',count:false,unit:'개'}); renderPen(); }
 function penDelOpt(i){ _penRead(); _penForm.opts.splice(i,1); renderPen(); }
 function penToggleAll(){ _penRead(); renderPen(); }
+function penDelCombo(i){ _penRead(); (_penForm.combos||[]).splice(i,1); renderPen(); }
+// ⚙ 펜션 추가 화면 : 스테이 유 더 쉼 구성 채우기 (비밀번호는 넣지 않음)
+function penFillSwim(){
+  _penRead();
+  var R=[['A동 101호',4,'A동'],['A동 102호',4,'A동'],['A동 103호',4,'A동'],['B동 201호',2,'B동'],['B동 202호',2,'B동'],['B동 301호',2,'B동'],['C동 201호',4,'C동'],['C동 301호',4,'C동']];
+  _penForm.name=_penForm.name||'스테이 유 더 쉼'; _penForm.short=_penForm.short||'더쉼';
+  _penForm.rooms=R.map(function(x){ return {n:x[0], cap:String(x[1]), g:x[2], t:''}; });
+  _penForm.adv=true; _penForm.grpAll=false; _penForm.grpAllCap=''; _penForm.auto=false; _penForm.capMax=false;
+  _penForm.combos=[{n:'C동 대관', cap:'15', gs:['C동']}, {n:'B·C동 대관', cap:'30', gs:['B동','C동']}];
+  _penForm.hasAll=true; _penForm.allName='A·B·C동 대관'; _penForm.allCap='45';
+  _penForm.opts=[{key:'',label:'숯불바베큐',price:'30000',count:false,unit:'개'},{key:'',label:'인원추가',price:'20000',count:true,unit:'명'},{key:'',label:'애견추가',price:'20000',count:true,unit:'마리'}];
+  renderPen();
+}
 
 function renderPen(){
   var el=document.getElementById('penPanel'); if(!el) return;
@@ -6647,7 +6687,8 @@ function renderPen(){
   h+='<div style="'+lab+'">태국어 이름 <span style="font-weight:400;color:#999;">(로그인 화면 태국어용 · 비우면 한국어 이름)</span></div><input id="penNameTh" style="'+inp+'" placeholder="예) สเตย์ ยู มูน" value="'+escH(f.nameTh)+'">';
   h+='<div style="'+lab+'">짧은 이름 <span style="font-weight:400;color:#999;">(달력 칸에 나오는 이름)</span></div><input id="penShort" style="'+inp+'" maxlength="6" placeholder="예) 월" value="'+escH(f.short)+'">';
   if(!isNew && _wolNeedRename(_penEdit)) h+='<button type="button" id="penWolRenBtn" onclick="penWolRename()" style="width:100%;margin-top:14px;padding:12px;border-radius:10px;border:1px solid #E0A030;background:#FFF4E0;color:#8A5A00;font-size:14px;font-weight:700;cursor:pointer;">🏢 새 객실 이름으로 바꾸기 — A동 101호 (4인) … (예약도 같이 옮김)</button>';
-  else if(isNew || !bookings.some(function(b){ return b.pension===_penEdit; })) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실)</button>';
+  else if(isNew || !bookings.some(function(b){ return b.pension===_penEdit; })) h+='<button type="button" onclick="penFillWol()" style="width:100%;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed #E0A030;background:#FFFCF5;color:#8A5A00;font-size:13px;font-weight:600;cursor:pointer;">🏢 스테이유월 구성으로 채우기 (A동·B동 12실)</button>'
+      +'<button type="button" onclick="penFillSwim()" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px dashed #5AA9C8;background:#F3FAFD;color:#1F6F8B;font-size:13px;font-weight:600;cursor:pointer;">🏡 스테이 유 더 쉼 구성으로 채우기 (A·B·C동 8실)</button>';
   h+='<label style="display:flex;align-items:center;gap:8px;'+lab+'cursor:pointer;"><input type="checkbox" id="penAdv" onchange="penToggleAll()" '+(f.adv?'checked':'')+' style="width:18px;height:18px;"> 동(건물)과 객실 유형으로 나누는 펜션이에요</label>';
   h+='<div style="'+lab+'">객실 <span style="font-weight:400;color:#999;">('+(f.adv?'이름 · 동 · 유형 · 기준 인원 — 먼저 채울 동을 위에':'이름 · 기준 인원')+')</span></div>';
   f.rooms.forEach(function(r,i){
@@ -6665,6 +6706,11 @@ function renderPen(){
     if(f.grpAll){
       h+='<div style="display:flex;gap:6px;align-items:center;"><span style="font-size:13px;color:#666;flex:1;">동마다 「○동 대관」이 생겨요 · 한 동 인원</span><input id="penGrpAllC" type="number" inputmode="numeric" min="1" style="'+inp+'width:78px;flex-shrink:0;" placeholder="인원" value="'+escH(f.grpAllCap)+'"></div>';
       h+='<div style="font-size:11px;color:#999;margin-top:4px;">동 대관이 예약되면 그 동의 객실은 그날 예약할 수 없어요 (반대도 마찬가지)</div>';
+    }
+    if(f.combos && f.combos.length){
+      h+='<div style="'+lab+'">묶음 대관 <span style="font-weight:400;color:#999;">(여러 동을 한 번에 빌려주는 상품)</span></div>';
+      f.combos.forEach(function(cb,i){ h+='<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;"><span style="flex:1;font-size:13px;color:#444;padding:9px 12px;background:#fafafa;border-radius:10px;">'+escH(cb.n)+' — '+escH((cb.gs||[]).join(' + '))+' · '+escH(cb.cap)+'명</span><button style="'+x+'" onclick="penDelCombo('+i+')" title="이 묶음 대관 지우기">✕</button></div>'; });
+      h+='<div style="font-size:11px;color:#999;margin-top:4px;">묶음 대관이 예약되면 그 동들의 객실은 그날 예약할 수 없어요 (반대도 마찬가지)</div>';
     }
     h+='<label style="display:flex;align-items:center;gap:8px;'+lab+'cursor:pointer;"><input type="checkbox" id="penAuto" '+(f.auto?'checked':'')+' style="width:18px;height:18px;"> 예약은 유형으로 받고, 방은 임시로 잡았다가 당일에 확정해요</label>';
     h+='<div style="font-size:11px;color:#999;margin-top:4px;">위에 적은 동부터 빈 방을 잡아요. 날짜 칸의 「방 배정」에서 바꾸고 확정해요</div>';
@@ -6737,6 +6783,16 @@ function _penBuild(){
     }
     grpNames.forEach(function(gn){ rooms.push(groupAll[gn]); bc[groupAll[gn]]=gc; });
   }
+  var combos={};
+  if(f.adv && f.combos && f.combos.length){
+    for(var ci2=0;ci2<f.combos.length;ci2++){
+      var cb=f.combos[ci2], cn=t(cb.n), cc=parseInt(cb.cap,10), cg=(cb.gs||[]).filter(function(g){ return grpNames.indexOf(g)>=0; });
+      if(!cn || !cg.length) continue;
+      if(rooms.indexOf(cn)>=0) return '묶음 대관 「'+cn+'」이(가) 다른 객실 이름과 같아요';
+      if(!(cc>=1)) return '묶음 대관 「'+cn+'」의 인원을 넣어 주세요';
+      rooms.push(cn); bc[cn]=cc; combos[cn]=cg;
+    }
+  }
   var allRoom=null;
   if(f.hasAll){
     allRoom=t(f.allName); var ac=parseInt(f.allCap,10);
@@ -6760,7 +6816,7 @@ function _penBuild(){
     opts.push(oo);
   }
   var out={name:name, nameTh:t(f.nameTh), short:short, rooms:rooms, allRoom:allRoom, baseCapacity:bc, options:opts};
-  if(f.adv){ out.roomGroup=roomGroup; out.roomType=roomType; out.groupAll=groupAll; out.autoAssign=!!f.auto; }   // 🏢 동·유형
+  if(f.adv){ out.roomGroup=roomGroup; out.roomType=roomType; out.groupAll=groupAll; out.autoAssign=!!f.auto; if(Object.keys(combos).length) out.combos=combos; }   // 🏢 동·유형·묶음 대관
   if(f.capMax) out.capIsMax=true;
   return out;
 }
@@ -7320,9 +7376,14 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-24-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-24-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-24-03', items:[
+      '🏡 새 펜션 「스테이 유 더 쉼」 준비 — 펜션 추가 화면에 구성 채우기 버튼(A·B·C동 8실, 숯불바베큐·인원추가·애견추가)',
+      '🏘 여러 동을 묶은 대관(C동 15인 · B·C동 30인 · 전체 45인) — 대관이 잡히면 그 동들의 객실이 함께 막힘',
+      '📷 스테이 유 더 쉼 예약 알림 사진으로 채우기 / 📨 새 펜션 문자에 오시는 길 안내 칸'
+  ]},
   { v:'2026-12-24-02', items:[
       '📷 스테이유월 사진으로 채우기 — 바뀐 상품 이름(「A동 오션 디럭스(2인 전용) 102호」처럼 동·호수 포함)에 맞춰, 알림에 적힌 동·호수의 방으로 바로 연결'
   ]},
