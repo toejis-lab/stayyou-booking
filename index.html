@@ -5198,7 +5198,7 @@ var WOL_SMS_TEXT='안녕하세요. 스테이유월 모텔 펜션입니다. 😊\
 function _penSmsDefaults(pid){
   var c=PARTNERS[pid]||{}, wol=(c.rooms||[]).indexOf('A동 '+WOL_ROOMS[0][0])>=0;
   return { rules:[
-      {id:'arrival', label: wol ? '예약 안내 (객실·비밀번호)' : '예약 안내·오시는 길', when:'예약을 등록한 날', enabled:true, base:'created', offset:0,
+      {id:'arrival', label: wol ? '예약 안내 (객실·비밀번호)' : '예약 안내·오시는 길', when: wol ? '입실하는 날 (당일)' : '예약을 등록한 날', enabled:true, base: wol ? 'in' : 'created', offset:0,   // 🔑 [2026-12-25-01] 스테이유월은 비밀번호가 들어가서 입실 당일에 보냄
         text: wol ? WOL_SMS_TEXT : '안녕하세요.\n{고객명}님, {펜션} 예약 내용 안내 문자드립니다.\n\n■ 예약 내역\n· 일정: {체크인} ~ {체크아웃} ({박수})\n· 객실: {객실}\n\n■ 오시는 길\n{오시는길}\n\n감사합니다.'},
       {id:'checkin', label:'체크인 전날 안내', when:'입실 하루 전', enabled:false, base:'in', offset:-1,
         text:'안녕하세요 {고객명}님, {펜션}입니다.\n{체크인} 입실 예약이 내일로 다가왔습니다 :)\n편안한 여행 되세요!'},
@@ -5403,10 +5403,14 @@ function collectSmsTargets(){
       // 리뷰 요청은 리뷰를 쓸 수 있는 고객에게만 (OTA 선결제 고객 제외)
       if(rule.id==='review' && reviewType(b)==='none') return;
       var key=sentKey(b,rule);
-      if(_smsMark('sent',key,b)||_smsMark('skipped',key,b)) return;
+      // 🔑 [2026-12-25-01] 입실 당일에 보내는 새 펜션 예약 안내(스테이유월 비밀번호 문자)
+      var _dayOf=(isPartner(b.pension) && rule.id==='arrival' && rule.base==='in');
+      var _sm=_smsMark('sent',key,b);
+      if(_dayOf && _sm && b.checkIn>=tk){ var _sd=new Date(_sm); if(_sd.getFullYear()+'-'+pad(_sd.getMonth()+1)+'-'+pad(_sd.getDate()) < b.checkIn) _sm=0; }   // 입실일 전에 완료한 것은 입실일에 다시 띄움
+      if(_sm||_smsMark('skipped',key,b)) return;
       var sd=ruleSendDate(b,rule);
       if(!sd) return; // 등록일 미상 등으로 발송일 계산 불가
-      if(rule.base==='in'){ if(b.checkIn < tk) return; }       // 이미 입실 지난 건 안내 불필요
+      if(rule.base==='in'){ if(_dayOf ? (b.checkOut <= tk) : (b.checkIn < tk)) return; }       // 이미 입실 지난 건 안내 불필요 (입실 당일 안내는 퇴실 전까지 놓친 문자로 남김)
       else if(rule.base==='out'){ if(b.checkOut > tk) return; }  // 아직 퇴실 전이면 감사문자 이름
       else { if(b.checkOut < tk) return; }                      // 등록일 기준: 이미 끝난 여행은 제외
       var item={b:b, rule:rule, sd:sd, key:key};
@@ -7376,9 +7380,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-24-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-25-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-25-01', items:[
+      '🔑 스테이유월 예약 안내(객실·비밀번호) 문자 — 예약을 등록한 날이 아니라 입실하는 날 당일에 문자 탭에 뜸',
+      '이미 완료한 문자도 입실일 전에 보낸 것이면 입실일에 다시 뜸 · 당일에 못 보내면 퇴실 전까지 놓친 문자에 남음'
+  ]},
   { v:'2026-12-24-03', items:[
       '🏡 새 펜션 「스테이 유 더 쉼」 준비 — 펜션 추가 화면에 구성 채우기 버튼(A·B·C동 8실, 숯불바베큐·인원추가·애견추가)',
       '🏘 여러 동을 묶은 대관(C동 15인 · B·C동 30인 · 전체 45인) — 대관이 잡히면 그 동들의 객실이 함께 막힘',
