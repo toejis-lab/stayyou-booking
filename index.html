@@ -6426,6 +6426,10 @@ function parseBookingText(raw, todayStr){
   // 🏘 [2-3] 새 펜션 : 알림에 펜션 이름(또는 짧은 이름)이 있으면 그 펜션 설정의 객실 이름으로 찾음
   var _pp=null;
   if(typeof partnerIds==='function') partnerIds().some(function(pid){ var c=PARTNERS[pid]; if([c.name,(c.short && c.short.length>=3)?c.short:''].filter(Boolean).some(function(n){ return flat.indexOf(n)>=0 || flat.replace(/\s/g,'').indexOf(n.replace(/\s/g,''))>=0; })){ _pp=pid; return true; } return false; });
+  // 🏡 [2026-12-25-03] 글자 인식이 「스테이유 더 쉼」의 끝 글자를 틀리게 읽어도(「스테이유 더 2」) 더 쉼 구성의 펜션으로 본다
+  if(!_pp && typeof partnerIds==='function' && /스테이유더/.test(flat.replace(/\s/g,''))) partnerIds().some(function(pid){ var _rs=PARTNERS[pid].rooms||[]; if(_rs.indexOf('C동 301호')>=0 && _rs.indexOf('A동 103호')>=0){ _pp=pid; return true; } return false; });
+  // 📩 [2026-12-25-03] 네이버가 손님에게 보낸 확정 안내(일정·결제금액·문의만 있음) : 예약자 이름·연락처가 없고 「문의」 번호는 펜션 번호
+  var _noGuest = r.channel==='네이버' && !/[예여에]약자|전화번호|연락처|안심번호|예약상품|이용기간/.test(flat);
   // 느긋하게 : 네이버 상품명이 「독채 2층(…)」「스테이4 (…)」처럼 와서 '독채'만 있어도 독채 2층으로 본다
   var bm=flat.match(/스테이\s*([1-4])(?![0-9])/), bDok=/독채/.test(flat);
   if(_pp){
@@ -6461,8 +6465,13 @@ function parseBookingText(raw, todayStr){
   if(lab) pm=lab[1].replace(/\//g,'7').replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/[^0-9]/g,'').match(/^(01[016789]|050\d|0[2-9]\d?)(\d{3,4})(\d{4})$/);
   if(!pm && _nolNP) pm=_nolNP[2].replace(/[Oo]/g,'0').replace(/[Il]/g,'1').replace(/[^0-9]/g,'').match(/^(01[016789]|050\d|0[2-9]\d?)(\d{3,4})(\d{4})$/);
   if(!pm && nol) pm=flat.match(/(?:^|[^0-9])(01[016789]|050\d)[-. ]?(\d{3,4})[-. ]?(\d{4})(?!\d)/);   // 예약번호(긴 숫자) 속 숫자를 전화번호로 읽지 않게
-  if(!pm && !nol) pm=flat.match(PH);
-  if(pm) r.phone=pm[1]+pm[2]+pm[3]; else r.warnings.push('연락처를 찾지 못했어요.');
+  if(!pm && !nol && !_noGuest) pm=flat.match(PH);
+  if(pm) r.phone=pm[1]+pm[2]+pm[3]; else if(!_noGuest) r.warnings.push('연락처를 찾지 못했어요.');
+  if(_noGuest && !r.name && !r.phone){
+    r.noGuest=true;
+    r.warnings=r.warnings.filter(function(w){ return w.indexOf('예약자 이름')<0; });
+    r.warnings.push('이 알림에는 예약자 이름·연락처가 없어요. 직접 넣어 주세요. (「문의」 번호는 펜션 번호라 넣지 않았어요)');
+  }
   // ── 날짜 ──
   var today=todayStr||_ocrYmd(new Date().getFullYear(),new Date().getMonth()+1,new Date().getDate());
   var ty=+today.slice(0,4);
@@ -6662,13 +6671,14 @@ function ocrRun(file){
     var r=parseBookingText(txt, dk(new Date()));
     // 🔁 [2026-12-02-01] 무료 글자 인식은 같은 사진도 가끔 다르게 읽음 (예 : 전주홍 → Mrz)
     //     이름·전화번호를 못 찾았으면 대비를 낮춰 한 번 더 읽고, 빠진 항목만 채운다
-    if(r.channel && (!r.name || r.nameUncertain || !r.phone)){
-      _ocrStatus('🔎 이름·전화번호를 한 번 더 읽는 중…');
+    if(r.channel && ((!r.noGuest && (!r.name || r.nameUncertain || !r.phone)) || !r.room)){
+      _ocrStatus(r.noGuest ? '🔎 객실을 한 번 더 읽는 중…' : '🔎 이름·전화번호를 한 번 더 읽는 중…');
       return _ocrPrep(file, {contrast:0}).then(function(c2){ return worker.recognize(c2); }).then(function(res2){
         var txt2=(res2&&res2.data&&res2.data.text)||'';
         var r2=parseBookingText(txt2, dk(new Date()));
         if(r2.name && (!r.name || (r.nameUncertain && !r2.nameUncertain))){ r.name=r2.name; r.nameUncertain=r2.nameUncertain; r.warnings=r.warnings.filter(function(w){ return w.indexOf('예약자 이름')<0; }); }
         if(!r.phone && r2.phone){ r.phone=r2.phone; r.warnings=r.warnings.filter(function(w){ return w.indexOf('연락처')<0; }); }
+        if(!r.room && r2.room && r2.pension===r.pension){ r.room=r2.room; r.roomLabel=r2.roomLabel; r.roomCands=r2.roomCands; r.roomProduct=r2.roomProduct; if(!r.people) r.people=r2.people; r.warnings=r.warnings.filter(function(w){ return w.indexOf('객실을 알아보지')<0; }); }   // [2026-12-25-03]
         return {r:r, txt:txt+'\n\n── 한 번 더 읽은 글자 ──\n'+txt2};
       }).catch(function(){ return {r:r, txt:txt}; });
     }
@@ -7566,9 +7576,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-25-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-25-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-25-03', items:[
+      '📷 스테이 유 더 쉼 사진으로 채우기 — 네이버 「예약이 확정되었습니다」 안내(일정·결제금액·문의) 모양도 읽음 : 펜션·객실·날짜·금액',
+      '📷 글자 인식이 펜션 이름 끝 글자를 틀리게 읽어도 스테이 유 더 쉼으로 알아봄 / 이 안내의 「문의」 번호(펜션 번호)는 손님 연락처에 넣지 않음'
+  ]},
   { v:'2026-12-25-02', items:[
       '💰 일매출 — 달력 요약 상자에 「○일 당일 매출」, 통계 탭에 날짜별 매출 표 (연박은 총 금액을 박 수로 나눠 묵는 날마다)',
       '🔽 펜션 이름을 누르면 나머지 펜션이 아래로 펼쳐짐 — 총괄은 바로 이동, 그 밖에는 그 펜션 비밀번호 6자리를 넣고 이동',
