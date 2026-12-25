@@ -29,6 +29,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .tab.act-b{background:#EEEDFE;color:#534AB7;border-color:#AFA9EC}
 .tab.act-all{background:#E6F1FB;color:#185FA5;border-color:#85B7EB}
 .tab.act-p{background:#FFF4E0;color:#8A5A00;border-color:#F0C27A}
+/* 🔽 [2026-12-25-02] 펜션 탭은 이름 하나(penPick)로 합침 — 예전 펜션 탭 버튼은 숨겨 두고 내부에서만 씀 */
+#tabA,#tabB,.tab-partner{display:none !important}
+.pen-pick-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:11px 12px;border:none;background:#fff;border-radius:9px;font-size:14px;font-weight:600;color:#333;cursor:pointer;text-align:left;white-space:nowrap}
+.pen-pick-item:hover{background:#F4F6F9}
 .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
 .month-label{font-size:18px;font-weight:600}
 .nav-row{display:flex;gap:6px;align-items:center}
@@ -380,6 +384,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 <div class="app" id="mainApp" style="display:none;">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;margin:1rem 0 0;">
     <div class="tabs" style="margin:0;flex:1;">
+      <button class="tab act-a" id="penPick" onclick="togglePenPick(event)" aria-haspopup="true">🏊 스테이 유 풀빌라 ▾</button>
       <button class="tab act-a" id="tabA" onclick="switchP('A')">🏊 스테이 유 풀빌라</button>
       <button class="tab" id="tabB" onclick="switchP('B')">🌿 스테이 느긋하게</button>
       <button class="tab" id="tabALL" onclick="switchP('ALL')">전체 보기</button>
@@ -679,6 +684,82 @@ function applyPensionScope(prof){
   var sel=document.getElementById('mPension');
   if(sel) Array.prototype.forEach.call(sel.options,function(o){ var off=(!master && o.value!==prof.pension); o.hidden=off; o.disabled=off; });
   if(!master && curP!==prof.pension && pens.concat(['ALL']).indexOf(curP)>=0){ curP=prof.pension; if(typeof switchP==='function') switchP(prof.pension); }
+  if(typeof updatePenPick==='function') updatePenPick();   // 🔽 [2026-12-25-02]
+}
+/* 🔽 [2026-12-25-02] 펜션 고르기 — 펜션 이름을 누르면 나머지 펜션이 아래로 펼쳐진다
+   총괄은 고르면 바로 이동. 그 밖의 로그인은 그 펜션 비밀번호 6자리를 넣어야 이동 (서버가 자기 펜션 자료만 주기 때문 → 로그인이 그 펜션으로 바뀜) */
+var _lastPen=null;
+function _penPickShown(){
+  var prof=window.__profile||{};
+  if(typeof curP!=='undefined' && typeof isPensionTab==='function' && isPensionTab(curP)) return curP;
+  if(prof.role==='master'){ if(_lastPen && isPensionTab(_lastPen)) return _lastPen; return 'A'; }
+  return prof.pension||'A';
+}
+function updatePenPick(){
+  var bt=document.getElementById('penPick'); if(!bt || typeof penMeta!=='function') return;
+  var p=_penPickShown(), m=penMeta(p), on=(typeof curP!=='undefined' && curP===p);
+  if(on) _lastPen=p;
+  bt.className='tab'+(on?' '+m.tab:'');
+  bt.textContent=m.emoji+' '+m.name+' ▾';
+}
+function closePenPick(){ var l=document.getElementById('penPickList'); if(l) l.remove(); document.removeEventListener('click', closePenPick); window.removeEventListener('scroll', closePenPick, true); window.removeEventListener('resize', closePenPick); }
+function togglePenPick(ev){
+  if(ev) ev.stopPropagation();
+  if(document.getElementById('penPickList')){ closePenPick(); return; }
+  var bt=document.getElementById('penPick'); if(!bt) return;
+  var prof=window.__profile||{}, master=(prof.role==='master'), shown=_penPickShown(), onPen=(typeof curP!=='undefined' && curP===shown);
+  var ids=['A','B'].concat(typeof partnerIds==='function'?partnerIds():[]).filter(function(id){ return !(onPen && id===shown); });
+  var box=document.createElement('div'); box.id='penPickList';
+  var r=bt.getBoundingClientRect();
+  box.style.cssText='position:fixed;z-index:900;left:'+Math.max(8,Math.round(r.left))+'px;top:'+Math.round(r.bottom+5)+'px;min-width:'+Math.max(210,Math.round(r.width))+'px;max-width:92vw;max-height:60vh;overflow-y:auto;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:5px;';
+  if(!ids.length){ box.innerHTML='<div style="padding:11px 12px;font-size:13px;color:#999;">다른 펜션이 없어요</div>'; }
+  else box.innerHTML=ids.map(function(id){
+    var m=penMeta(id), mine=(master || prof.pension===id);
+    return '<button type="button" class="pen-pick-item" data-pen="'+escH(id)+'" onclick="pickPen(\''+escH(id)+'\')"><span>'+m.emoji+' '+escH(m.name)+'</span><span style="font-size:12px;color:#bbb;font-weight:400;">'+(mine?'›':'🔒')+'</span></button>';
+  }).join('');
+  box.onclick=function(e){ e.stopPropagation(); };
+  document.body.appendChild(box);
+  setTimeout(function(){ document.addEventListener('click', closePenPick); window.addEventListener('scroll', closePenPick, true); window.addEventListener('resize', closePenPick); },0);
+}
+function pickPen(id){
+  closePenPick();
+  var prof=window.__profile||{};
+  if(prof.role==='master' || prof.pension===id){ if(typeof switchP==='function') switchP(id); return; }
+  openPenPw(id);
+}
+// 다른 펜션으로 옮기기 : 그 펜션 비밀번호 확인
+var _penPwId=null;
+function openPenPw(id){
+  closePenPw(); _penPwId=id;
+  var m=penMeta(id), bg=document.createElement('div'); bg.id='penPwBg';
+  bg.style.cssText='position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;padding:20px;';
+  bg.innerHTML='<div style="background:#fff;border-radius:16px;padding:22px 20px;width:100%;max-width:320px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.2);">'
+    +'<div style="font-size:16px;font-weight:700;color:#1a1a1a;">🔒 '+m.emoji+' '+escH(m.name)+'</div>'
+    +'<div style="font-size:12.5px;color:#888;margin-top:6px;line-height:1.5;">'+_lt('이 펜션 비밀번호 6자리를 입력해 주세요','กรุณาใส่รหัสผ่าน 6 หลักของที่พักนี้')+'</div>'
+    +'<input id="penPwInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="'+_lt('비밀번호 6자리','รหัสผ่าน 6 หลัก')+'" style="margin-top:14px;width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #e0e0e0;border-radius:12px;font-size:18px;text-align:center;letter-spacing:4px;outline:none;" onkeydown="if(event.key===\'Enter\')submitPenPw();"/>'
+    +'<div id="penPwError" style="display:none;margin-top:8px;font-size:12px;color:#c0392b;"></div>'
+    +'<div style="display:flex;gap:8px;margin-top:14px;">'
+    +'<button type="button" id="penPwCancel" onclick="closePenPw()" style="flex:1;padding:12px;border:1px solid #e0e0e0;border-radius:12px;background:#fff;color:#777;font-size:14px;font-weight:600;cursor:pointer;">'+_lt('취소','ยกเลิก')+'</button>'
+    +'<button type="button" id="penPwBtn" onclick="submitPenPw()" style="flex:1;padding:12px;border:none;border-radius:12px;background:#378ADD;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">'+_lt('확인','ยืนยัน')+'</button>'
+    +'</div></div>';
+  document.body.appendChild(bg);
+  setTimeout(function(){ var i=document.getElementById('penPwInput'); if(i) i.focus(); },50);
+}
+function closePenPw(){ var b=document.getElementById('penPwBg'); if(b) b.remove(); _penPwId=null; }
+function submitPenPw(){
+  var inp=document.getElementById('penPwInput'), er=document.getElementById('penPwError'), btn=document.getElementById('penPwBtn'), cc=document.getElementById('penPwCancel');
+  if(!inp || !_penPwId || (btn && btn.disabled)) return;
+  var fail=function(msg){ if(er){ er.textContent=msg; er.style.display='block'; } inp.style.borderColor='#c0392b'; inp.value=''; inp.focus(); };
+  var val=inp.value.trim();
+  if(!/^\d{6}$/.test(val)){ fail(_lt('6자리 숫자를 입력해 주세요','กรุณาใส่ตัวเลข 6 หลัก')); return; }
+  if(typeof window.fbSwitchPension!=='function'){ fail(_lt('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요','กำลังเชื่อมต่อ กรุณาลองใหม่อีกครั้ง')); return; }
+  if(btn){ btn.disabled=true; btn.textContent=_lt('확인 중…','กำลังตรวจสอบ…'); } if(cc) cc.disabled=true;
+  window.fbSwitchPension(_penPwId, val).then(function(){
+    if(btn) btn.textContent=_lt('옮기는 중…','กำลังย้าย…');   // 곧 화면이 새로 열림
+  }).catch(function(e){
+    if(btn){ btn.disabled=false; btn.textContent=_lt('확인','ยืนยัน'); } if(cc) cc.disabled=false;
+    fail(_loginErrMsg(e));
+  });
 }
 // 로그아웃 : 이 기기에 남은 예약 사본도 지움
 var _logoutArmedAt=0;
@@ -1291,6 +1372,8 @@ function registerPartners(list){
     PARTNER_ORDER.forEach(function(pid){ var m=penMeta(pid), o=document.createElement('option'); o.value=pid; o.textContent=m.emoji+' '+m.name; o.setAttribute('data-partner','1'); sel.appendChild(o); });
   }
   if(typeof renderLoginChoices==='function') renderLoginChoices();
+  if(typeof closePenPick==='function') closePenPick();
+  if(typeof updatePenPick==='function') updatePenPick();   // 🔽 [2026-12-25-02]
   if(window.__profile){ applyPensionScope(window.__profile); applyRole(); if(curP==='PEN'){ ['.add-btn','.fab'].forEach(function(s){ var e=document.querySelector(s); if(e) e.style.display='none'; }); if(typeof _penEdit!=='undefined' && !_penEdit) renderPen(); } else if(typeof render==='function') render(); }
 }
 // 새 펜션 예약 창 옵션 (설정에 적힌 옵션을 체크칸·수량칸으로)
@@ -2028,6 +2111,7 @@ function switchP(p){
     if(isPartner(x)) t.className='tab tab-partner';
     if(x===p)t.className='tab '+(isPartner(p)?'tab-partner act-p':p==='A'?'act-a':p==='B'?'act-b':p==='ALL'||p==='VAC'?'act-all':p==='STATS'||p==='PEN'?'act-stats':p==='SMS'?'act-sms':p==='REVIEW'?'act-sms':'');
   });
+  if(typeof updatePenPick==='function') updatePenPick();   // 🔽 [2026-12-25-02]
   var isStats=(p==='STATS');
   var isSms=(p==='SMS');
   var isReview=(p==='REVIEW');
@@ -2056,6 +2140,22 @@ function switchP(p){
   else{render();}
 }
 
+// 💰 [2026-12-25-02] 하루 매출 — 연박은 총 금액을 박 수로 나눠 묵는 날마다 넣는다 (나누고 남는 원은 첫날)
+function dayShare(b, ds){
+  if(!b || !b.checkIn || !b.checkOut || ds<b.checkIn || ds>=b.checkOut) return 0;
+  var n=Math.round((pd(b.checkOut)-pd(b.checkIn))/86400000); if(n<1) n=1;
+  var amt=b.amount||0, base=Math.floor(amt/n);
+  return ds===b.checkIn ? amt-base*(n-1) : base;
+}
+function dayRevenue(ds, pen){
+  var rev=0, cnt=0;
+  bookings.forEach(function(b){
+    if(pen && pen!=='ALL' && b.pension!==pen) return;
+    if(!b.checkIn || !b.checkOut || ds<b.checkIn || ds>=b.checkOut) return;
+    rev+=dayShare(b,ds); cnt++;
+  });
+  return {rev:rev, cnt:cnt};
+}
 function getVis(y,m){
   var ms=y+'-'+pad(m+1)+'-01',me=y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate());
   return bookings.filter(function(b){
@@ -2183,6 +2283,7 @@ function renderBanner(y,m){
     }
   }
   if(isAdmin){
+    if(isNow){ var _dr=dayRevenue(todayStr, curP); h+='<div class="brow"><span class="blbl">'+td+'일 당일 매출</span><span class="bval">'+(_dr.rev>0?fmt(_dr.rev):'0원')+'<span class="bsub">숙박 '+_dr.cnt+'건</span></span></div>'; }   // 💰 [2026-12-25-02]
     if(isNow)h+='<div class="brow"><span class="blbl">'+td+'일까지 누적 매출</span><span class="bval">'+(tdTotal>0?fmt(tdTotal):'0원')+'<span class="bsub">입금 '+fmt(tdPaid)+'</span></span></div>';
     h+='<div class="brow"><span class="blbl">'+MONTHS[m]+' 총 매출</span><span class="bval">'+(mTotal>0?fmt(mTotal):'0원')+'<span class="bsub">입금 '+fmt(mPaid)+'</span></span></div>';
     // 카드/현금/옵션비 내역
@@ -2427,6 +2528,7 @@ function renderDayPanel(){
         }
         h+='</div>';
       }
+      if(!TH && isAdmin) h+=daySmsBtnHTML(b);   // 📨 [2026-12-25-02] 스테이유월 안내 문자 버튼 (입실 당일에만)
       // 🗓 예약 등록 시각 (예약을 추가한 날짜/시간)
       var _caMs = createdMs(b);
       if(_caMs){
@@ -5288,6 +5390,7 @@ function _penTplFill(s, b){
 window.onPenSms=function(pid, data){
   penSms[pid]={ cfg:(data && typeof data.cfg==='string')?data.cfg:null, sent:(data && data.sent)||{}, skipped:(data && data.skipped)||{} };
   if(typeof curP!=='undefined' && curP==='SMS' && !smsShowSettings && typeof renderSMS==='function') renderSMS();
+  if(typeof curP!=='undefined' && curP===pid && typeof selDate!=='undefined' && selDate && typeof renderDayPanel==='function') renderDayPanel();   // 📨 [2026-12-25-02] 예약 현황 창의 문자 버튼
 };
 // 발송 설정을 고칠 수 있는 새 펜션 목록 (총괄 : 사용 중인 새 펜션 모두 / 펜션 관리자 : 자기 펜션)
 function _penSmsPids(){
@@ -5425,6 +5528,37 @@ function collectSmsTargets(){
   return {due:due, late:late, upcoming:upcoming};
 }
 
+/* 📨 [2026-12-25-02] 날짜 예약 현황 창의 「안내 문자 보내기」 버튼 — 입실 당일에 보내는 새 펜션 예약 안내(스테이유월 객실·비밀번호 문자)
+   문자 탭과 같은 문구·같은 기록을 쓴다. 입실 당일에만 눌리고, 보냈으면 안 눌린다. 되돌리기는 문자 탭에서만. */
+function daySmsBtnHTML(b){
+  if(!b || !isPartner(b.pension) || !b.checkIn || !b.checkOut) return '';
+  if(!penSms[b.pension]) return '';   // 문자 설정을 아직 못 받았거나 볼 수 없는 계정
+  var rule=_smsRulesFor(b).filter(function(r){ return r.id==='arrival'; })[0];
+  if(!rule || !rule.enabled || rule.base!=='in') return '';
+  var tk=todayKeySms(), key=sentKey(b,rule);
+  var sm=_smsMark('sent',key,b);
+  if(sm && b.checkIn>=tk){ var d=new Date(sm); if(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()) < b.checkIn) sm=0; }   // 입실일 전에 완료한 것은 입실일에 다시 보냄 (문자 탭과 같음)
+  var off='padding:6px 12px;border:1px solid #e3e3e3;border-radius:8px;background:#F5F5F5;color:#aaa;font-size:12px;font-weight:600;cursor:default;';
+  var note=function(t){ return '<span style="font-size:11px;color:#aaa;">'+t+'</span>'; };
+  var row='<div class="dp-checkin-row dp-sms-row" onclick="event.stopPropagation();">';
+  if(sm){ row+='<button type="button" disabled style="'+off+'">✅ 안내 문자 보냄</button>'+note('되돌리려면 문자 탭에서'); }
+  else if(_smsMark('skipped',key,b)){ row+='<button type="button" disabled style="'+off+'">🚫 안내 문자 제외함</button>'+note('되돌리려면 문자 탭에서'); }
+  else if(b.checkIn>tk){ row+='<button type="button" disabled style="'+off+'">📨 안내 문자 보내기</button>'+note('입실하는 날('+b.checkIn.slice(5).replace('-','/')+')에 누를 수 있어요'); }
+  else if(b.checkIn<tk){ row+='<button type="button" disabled style="'+off+'">📨 안내 문자 보내기</button>'+note('입실일이 지났어요 · 문자 탭에서 보내 주세요'); }
+  else {
+    var hasPhone=!!(b.phone && b.phone.replace(/[^0-9]/g,'').length>=9);
+    if(!hasPhone){ row+='<button type="button" disabled style="'+off+'">📨 연락처 없음</button>'+note('연락처를 넣으면 보낼 수 있어요'); }
+    else {
+      var body=applyTpl((rule.templates && rule.templates[0] && rule.templates[0].text)||'', b);
+      row+='<a class="dp-sms-send" href="'+smsHref(b.phone,body).replace(/"/g,'&quot;')+'" onclick="event.stopPropagation();daySmsSent(\''+escAttr(key)+'\')" style="padding:6px 14px;border:1px solid #D63384;border-radius:8px;background:#D63384;color:#fff;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;">📨 안내 문자 보내기</a>'+note('객실·비밀번호 안내 · 누르면 문자 앱이 열려요');
+    }
+  }
+  return row+'</div>';
+}
+function daySmsSent(key){
+  markSent(key, true);   // 문자 탭의 「문자 보내기」와 같은 기록
+  setTimeout(function(){ if(typeof selDate!=='undefined' && selDate && curP!=='SMS' && curP!=='STATS') renderDayPanel(); }, 600);
+}
 function smsCardHtml(item, isLate){
   var b=item.b, rule=item.rule;
   var hasPhone=!!(b.phone&&b.phone.replace(/[^0-9]/g,'').length>=9);
@@ -5755,6 +5889,8 @@ var statsYear = new Date().getFullYear();
 var statsChartType = 'bar';
 var revenueChartInst = null, channelChartInst = null;
 
+var statsDayM = null;      // 💰 날짜별 매출에서 보고 있는 달 (0~11, 처음엔 이번 달)
+var statsDayPen = 'ALL';   // 💰 날짜별 매출에서 보고 있는 펜션 (총괄만 고름)
 function renderStats(){
   var panel = document.getElementById('statsPanel');
   var y = statsYear;
@@ -5910,6 +6046,39 @@ function renderStats(){
   h+='<div class="chart-section-title">월별 매출 추이<div class="chart-tab-row"><button class="chart-tab '+(statsChartType==='bar'?'active':'')+'" onclick="statsChartType=\'bar\';renderStats();">막대</button><button class="chart-tab '+(statsChartType==='line'?'active':'')+'" onclick="statsChartType=\'line\';renderStats();">선형</button></div></div>';
   h+='<div style="position:relative;width:100%;height:180px;"><canvas id="revenueStatsChart" role="img" aria-label="'+y+'년 월별 매출 차트">월별 매출 데이터</canvas></div>';
   h+='</div>';
+
+  // 💰 [2026-12-25-02] 날짜별 매출 (관리자·총괄) — 연박은 박 수로 나눠 묵는 날마다
+  if(isAdmin){
+    var _dn=new Date();
+    if(statsDayM===null) statsDayM=(y===_dn.getFullYear() ? _dn.getMonth() : 0);
+    var _dprof=window.__profile||{role:'master'};
+    var _dpens=_dprof.role==='master' ? ['A','B'].concat(partnerIds()) : [];
+    if(statsDayPen!=='ALL' && _dpens.indexOf(statsDayPen)<0) statsDayPen='ALL';
+    var _dlast=new Date(y,statsDayM+1,0).getDate(), _dtk=dk(_dn), _dsum=0, _drows='';
+    var _dtd='padding:6px 8px;font-size:12.5px;border-bottom:1px solid #f3f3f3;';
+    for(var _dd=1;_dd<=_dlast;_dd++){
+      var _dds=y+'-'+pad(statsDayM+1)+'-'+pad(_dd), _dv=dayRevenue(_dds, statsDayPen), _dw=new Date(y,statsDayM,_dd).getDay();
+      _dsum+=_dv.rev;
+      var _dbg=(_dds===_dtk)?'background:#FFF8E1;':'';
+      _drows+='<tr><td style="'+_dtd+_dbg+'text-align:left;white-space:nowrap;color:'+(_dw===0?'#D14343':_dw===6?'#2F6FD0':'#444')+';">'+_dd+'일 ('+DAYS[_dw]+')'+(_dds===_dtk?' <span style="font-size:10px;color:#B07A10;font-weight:700;">오늘</span>':'')+'</td>'
+        +'<td style="'+_dtd+_dbg+'text-align:right;font-weight:600;color:'+(_dv.rev>0?'#1a1a1a':'#ccc')+';">'+(_dv.rev>0?fmt(_dv.rev):'·')+'</td>'
+        +'<td style="'+_dtd+_dbg+'text-align:right;color:'+(_dv.cnt>0?'#666':'#ccc')+';">'+(_dv.cnt>0?_dv.cnt+'건':'·')+'</td></tr>';
+    }
+    h+='<div class="chart-section" id="dayRevSection">';
+    h+='<div class="chart-section-title">💰 날짜별 매출<div style="display:flex;gap:6px;align-items:center;"><button class="stats-year-sel" onclick="statsDayM=(statsDayM+11)%12;renderStats();">&#8249;</button><span style="font-size:13px;color:#555;min-width:34px;text-align:center;">'+(statsDayM+1)+'월</span><button class="stats-year-sel" onclick="statsDayM=(statsDayM+1)%12;renderStats();">&#8250;</button></div></div>';
+    if(_dpens.length){
+      var _dchip=function(on){ return 'padding:5px 11px;border-radius:14px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;border:1px solid '+(on?'#85B7EB':'#e0e0e0')+';background:'+(on?'#E6F1FB':'#fff')+';color:'+(on?'#185FA5':'#777')+';'; };
+      h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><button type="button" onclick="statsDayPen=\'ALL\';renderStats();" style="'+_dchip(statsDayPen==='ALL')+'">전체</button>';
+      _dpens.forEach(function(p){ h+='<button type="button" onclick="statsDayPen=\''+escH(p)+'\';renderStats();" style="'+_dchip(statsDayPen===p)+'">'+escH(penMeta(p).short)+'</button>'; });
+      h+='</div>';
+    }
+    h+='<div style="max-height:430px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid #f0f0f0;border-radius:10px;"><table style="border-collapse:collapse;width:100%;">';
+    h+='<tr><th style="padding:7px 8px;font-size:11px;font-weight:600;color:#888;text-align:left;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;">날짜</th><th style="padding:7px 8px;font-size:11px;font-weight:600;color:#888;text-align:right;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;">매출</th><th style="padding:7px 8px;font-size:11px;font-weight:600;color:#888;text-align:right;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;">숙박</th></tr>';
+    h+=_drows+'</table></div>';
+    h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:.6rem .8rem;background:#F7F7F9;border-radius:10px;"><span style="font-size:12px;font-weight:700;color:#444;">'+(statsDayM+1)+'월 합계</span><b id="dayRevTotal" style="font-size:13px;color:#185FA5;">'+(_dsum>0?fmt(_dsum):'0원')+'</b></div>';
+    h+='<div style="font-size:11px;color:#aaa;margin-top:8px;line-height:1.6;">연박은 총 금액을 박 수로 나눠 묵는 날마다 넣었어요 (예: 2박 60만원 → 30만원씩 이틀). 그래서 위 월별 매출(걸친 예약을 통째로 셈)과 조금 다를 수 있어요.</div>';
+    h+='</div>';
+  }
 
   // 예약 경로 현황
   h+='<div class="chart-section">';
@@ -7011,6 +7180,22 @@ window.fbChangePassword = async function(pension, role, oldPw, newPw){
   try{ await updatePassword(cred.user, newPw); } finally { try{ await signOut(ma); }catch(e){} }
 };
 window.fbSetPensionActive = async function(pid, on){ _needMaster(); await updateDoc(doc(db,'pensions',pid), {active:!!on, updatedAt:Date.now()}); };
+// 🔽 [2026-12-25-02] 다른 펜션으로 옮기기 — 그 펜션 계정(관리자 → 열람용 순)으로 로그인을 바꾼다
+//   비밀번호가 틀리면 지금 로그인은 그대로 남는다. 맞으면 이 기기에 남은 예전 펜션 예약 사본을 지우고 화면을 새로 연다.
+window.fbSwitchPension = async function(pension, pin){
+  var p=String(pension).toLowerCase(), ids=[p+'-admin', p+'-view'], lastErr=null, ok=false;
+  window.__switching=true;
+  for(var i=0;i<ids.length;i++){
+    try{ await signInWithEmailAndPassword(auth, ids[i]+'@'+LOGIN_DOMAIN, pin); ok=true; break; }
+    catch(e){ lastErr=e; if(e && (e.code==='auth/too-many-requests' || e.code==='auth/network-request-failed')) break; }
+  }
+  if(!ok){ window.__switching=false; throw lastErr; }
+  _stopSync();
+  try{ bookings=[]; staffDayoffs=[]; localStorage.removeItem('pension_bookings'); }catch(e){}
+  try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.warn('[기기 저장] 지우기 실패:', e); }
+  location.reload();
+  return true;
+};
 // 로그아웃 : 기기에 저장된 예약까지 지우고 처음 화면으로
 window.fbLogout = function(){
   return signOut(auth).then(function(){
@@ -7053,6 +7238,7 @@ function _startAllSync(prof){
 function _stopSync(){ _unsubs.forEach(function(u){ try{ u(); }catch(e){} }); _unsubs = []; _penSmsSubs = {}; window._penSmsWatch = null; }
 onAuthStateChanged(auth, async function(user){
   _stopSync();
+  if(window.__switching) return;   // 🔽 다른 펜션으로 옮기는 중 — 곧 화면을 새로 열어 처음부터 다시 받음
   if(!user){ window.__profile=null; if(typeof window.onAuthSignedOut==='function') window.onAuthSignedOut(); return; }
   var prof=null;
   try{
@@ -7380,9 +7566,14 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-25-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-25-02'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-25-02', items:[
+      '💰 일매출 — 달력 요약 상자에 「○일 당일 매출」, 통계 탭에 날짜별 매출 표 (연박은 총 금액을 박 수로 나눠 묵는 날마다)',
+      '🔽 펜션 이름을 누르면 나머지 펜션이 아래로 펼쳐짐 — 총괄은 바로 이동, 그 밖에는 그 펜션 비밀번호 6자리를 넣고 이동',
+      '📨 스테이유월 — 날짜 예약 현황 창에 「안내 문자 보내기」 버튼 (입실 당일에만 눌림, 보냈으면 안 눌림, 되돌리기는 문자 탭에서)'
+  ]},
   { v:'2026-12-25-01', items:[
       '🔑 스테이유월 예약 안내(객실·비밀번호) 문자 — 예약을 등록한 날이 아니라 입실하는 날 당일에 문자 탭에 뜸',
       '이미 완료한 문자도 입실일 전에 보낸 것이면 입실일에 다시 뜸 · 당일에 못 보내면 퇴실 전까지 놓친 문자에 남음'
