@@ -674,12 +674,12 @@ function applyPensionScope(prof){
   var pens=['A','B'].concat(typeof partnerIds==='function'?partnerIds():[]);
   var allowed=master ? pens.concat(['ALL']) : (prof.role==='admin' ? [prof.pension,'ALL'] : [prof.pension]);   // 🛏 관리자도 전체 보기 (빈방만)
   pens.concat(['ALL']).forEach(function(x){ var t=document.getElementById('tab'+x); if(t) t.style.display=(allowed.indexOf(x)>=0)?'':'none'; });
-  // 새 펜션 계정은 처음엔 리뷰·태국어 화면 없음 (필요하면 나중에 기능 켜기)
+  // 새 펜션 계정은 리뷰 화면 없음. 태국어 버튼은 [2026-12-26-01]부터 새 펜션도 보임
   var tpn=document.getElementById('tabPEN'); if(tpn) tpn.style.display=master?'':'none';
   if(!master && curP==='PEN' && typeof switchP==='function') switchP(prof.pension);
   var direct=_isDirectProfile(prof);
   var tr=document.getElementById('tabREVIEW'); if(tr) tr.style.display=direct?'':'none';
-  var tb=document.getElementById('thaiBtn'); if(tb) tb.style.display=direct?'':'none';
+  var tb=document.getElementById('thaiBtn'); if(tb) tb.style.display='';
   if(!direct && (curP==='REVIEW') && typeof switchP==='function') switchP(prof.pension);
   var sel=document.getElementById('mPension');
   if(sel) Array.prototype.forEach.call(sel.options,function(o){ var off=(!master && o.value!==prof.pension); o.hidden=off; o.disabled=off; });
@@ -3628,6 +3628,53 @@ function previewThai(inputId, boxId){
   });
 }
 
+// 🇹🇭 [2026-12-26-01] 새 펜션의 이름·객실·옵션을 태국어로
+var THAI_PEN_WORDS=[[/스테이\s*유\s*더\s*쉼/,'สเตย์ ยู เดอะ ชวิม'],[/스테이\s*유\s*월/,'สเตย์ ยู วอล']];
+var THAI_WORDS={'숯불바베큐':'บาร์บีคิวถ่าน','가스바베큐':'บาร์บีคิวแก๊ส','바베큐':'บาร์บีคิว','바비큐':'บาร์บีคิว','인원추가':'เพิ่มคน','애견추가':'เพิ่มสุนัข','온수풀':'สระน้ำอุ่น','불멍':'กองไฟ','조식':'อาหารเช้า','스파':'สปา','수영장':'สระว่ายน้ำ'};
+var _thCache={}; try{ _thCache=JSON.parse(localStorage.getItem('th_words')||'{}')||{}; }catch(e){ _thCache={}; }
+// 객실 이름 규칙 : 「A동 101호」「101호 (4인·스파)」「C동 대관」「A동」
+function thRoomRule(ko){
+  var s=String(ko||'').trim(), tent=/\(임시\)/.test(s), m, out=null;
+  s=s.replace(/\s*\(임시\)/,'').trim();
+  if((m=s.match(/^([A-Za-z·+,\s]+)동\s*대관$/))) out='เหมาตึก '+m[1].trim().toUpperCase();
+  else if(/^전체\s*대관$/.test(s)) out='เหมาทั้งหมด';
+  else if(/^두\s*동\s*(전체\s*)?대관$/.test(s)) out='เหมาทั้งสองตึก';
+  else if((m=s.match(/^(?:([A-Za-z])동\s*)?(\d{2,4})호(?:\s*\(([^)]*)\))?$/))){
+    out=(m[1]?'ตึก '+m[1].toUpperCase()+' ':'')+'ห้อง '+m[2];
+    if(m[3]){
+      var x=m[3].split(/[·,\s]+/).filter(Boolean).map(function(t){ var n=t.match(/^(\d+)인$/); return n ? n[1]+' คน' : (THAI_WORDS[t]||null); });
+      if(x.every(Boolean)) out+=' ('+x.join(' · ')+')'; else out=null;
+    }
+  }
+  else if((m=s.match(/^([A-Za-z])동$/))) out='ตึก '+m[1].toUpperCase();
+  if(out && tent) out+=' (ชั่วคราว)';
+  return out;
+}
+// 바로 쓸 수 있는 태국어. 없으면 null
+function thWord(ko, kind){
+  ko=String(ko||'').trim(); if(!ko) return '';
+  if(kind==='pen'){ for(var i=0;i<THAI_PEN_WORDS.length;i++) if(THAI_PEN_WORDS[i][0].test(ko)) return THAI_PEN_WORDS[i][1]; return null; }
+  if(kind==='room'){ var r=thRoomRule(ko); if(r) return r; }
+  return THAI_WORDS[ko.replace(/\s/g,'')] || _thCache[ko] || null;
+}
+// 화면에 넣을 글자. 태국어가 아직 없으면 한글을 먼저 보여 주고 thFill이 번역해 바꿔 넣음 (펜션 이름은 번역하지 않고 한글 그대로)
+function thSpan(ko, kind){
+  var t=thWord(ko, kind); if(t) return escH(t);
+  if(kind==='pen') return escH(ko);
+  return '<span class="th-pend" data-ko="'+escH(ko)+'">'+escH(ko)+'</span>';
+}
+function thFill(root){
+  if(!root) return;
+  Array.prototype.forEach.call(root.querySelectorAll('.th-pend'), function(el){
+    var ko=el.getAttribute('data-ko')||''; if(!ko) return;
+    translateKoToTh(ko).then(function(th){
+      if(!th) return;
+      _thCache[ko]=th; try{ localStorage.setItem('th_words', JSON.stringify(_thCache)); }catch(e){}
+      el.textContent=th; el.classList.remove('th-pend');
+    });
+  });
+}
+
 function openThaiView(){
   // 🇹🇭 아직 번역 안 된 메모를 화면 렌더 후 비동기로 채울 대기열
   var _thaiPending = [];
@@ -3652,10 +3699,16 @@ function openThaiView(){
   } else {
     checkins.forEach(function(b){
       var room = rdisplay(b);
-      var thRoom = THAI_ROOMS_A[room] || room;
-      var pension = isPartner(b.pension) ? penMeta(b.pension).name : (b.pension === 'A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿');
+      var thRoom = isPartner(b.pension) ? thSpan(room,'room') : (THAI_ROOMS_A[room] || room);
+      if(isPartner(b.pension)){ var _thT=(PARTNERS[b.pension].roomType||{})[b.room]; if(_thT) thRoom+=' <span style="font-size:14px;font-weight:600;color:#8A5A00;">'+thSpan(_thT,'type')+'</span>'; }   // 객실 유형
+      var pension = isPartner(b.pension) ? thSpan(penMeta(b.pension).name,'pen')+' '+penMeta(b.pension).emoji : (b.pension === 'A' ? 'สเตย์ ยู พูลวิลล่า 🏊' : 'สเตย์ นึกแทเก 🌿');
       var nights = Math.round((pd(b.checkOut)-pd(b.checkIn))/(1000*60*60*24));
-      var opts = (b.options||[]).map(function(o){return THAI_OPTS[o]||o;});
+      var opts = (b.options||[]).map(function(o){   // [2026-12-26-01] 새 저장 형식({key,count})·새 펜션 옵션도 태국어로
+        var k=(typeof o==='string') ? o : ((o && o.key) || ''); if(!k) return '';
+        var c=(o && typeof o==='object' && o.count>1) ? ' ×'+o.count : '';
+        var t=(k.indexOf('__')>0) ? thSpan(optLabel(k),'opt') : escH(THAI_OPTS[k] || k.replace(/-B$/,''));
+        return t+c;
+      }).filter(Boolean);
       var paidColor = b.paid ? '#0F6E56' : '#854F0B';
       var paidText = b.paid ? '✅ ชำระแล้ว' : '⚠️ ยังไม่ชำระ';
       var paidBg = b.paid ? '#E1F5EE' : '#FAEEDA';
@@ -3728,11 +3781,12 @@ function openThaiView(){
   // 모달 제목 탭에 맞게
   var titleEl = document.getElementById('thaiModalTitle');
   if(titleEl){
-    var titleText = curP==='A' ? '🇹🇭 สเตย์ ยู พูลวิลล่า' : curP==='B' ? '🇹🇭 สเตย์ นึกแทเก' : '🇹🇭 เช็คอินวันนี้';
+    var titleText = curP==='A' ? '🇹🇭 สเตย์ ยู พูลวิลล่า' : curP==='B' ? '🇹🇭 สเตย์ นึกแทเก' : (isPartner(curP) ? '🇹🇭 '+(thWord(penMeta(curP).name,'pen')||penMeta(curP).name) : '🇹🇭 เช็คอินวันนี้');
     titleEl.textContent = titleText;
   }
 
   document.getElementById('thaiContent').innerHTML = h;
+  thFill(document.getElementById('thaiContent'));   // 규칙에 없는 이름은 자동 번역해 바꿔 넣음
   var bg = document.getElementById('thaiModalBg');
   bg.style.display = 'flex';
 
@@ -7576,9 +7630,13 @@ document.addEventListener('visibilitychange', function(){
 //   - 로컬 파일(file://)에서는 자동 새로고침 비활성화
 //   - 직전 새로고침 시각이 10초 이내면 차단 (loop guard)
 //   - 새로고침 누적 횟수가 짧은 시간 안에 3회 초과하면 자동 업데이트 일시 정지
-const APP_VERSION = '2026-12-25-03'; // ← 새 버전 배포할 때마다 이 값을 올리세요
+const APP_VERSION = '2026-12-26-01'; // ← 새 버전 배포할 때마다 이 값을 올리세요
 // 📝 수정 이력 (맨 위가 최신)
 const CHANGELOG = [
+  { v:'2026-12-26-01', items:[
+      '🇹🇭 새 펜션(스테이유 월 · 스테이 유 더 쉼)도 태국어 버튼(🇹🇭 วันนี้)이 보임',
+      '🇹🇭 태국어 창에서 새 펜션의 이름·객실·옵션이 태국어로 (「A동 101호」 → 「ตึก A ห้อง 101」), 옵션은 개수와 함께'
+  ]},
   { v:'2026-12-25-03', items:[
       '📷 스테이 유 더 쉼 사진으로 채우기 — 네이버 「예약이 확정되었습니다」 안내(일정·결제금액·문의) 모양도 읽음 : 펜션·객실·날짜·금액',
       '📷 글자 인식이 펜션 이름 끝 글자를 틀리게 읽어도 스테이 유 더 쉼으로 알아봄 / 이 안내의 「문의」 번호(펜션 번호)는 손님 연락처에 넣지 않음'
